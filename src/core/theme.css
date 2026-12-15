@@ -1,0 +1,36 @@
+/* Theme tokens. Hosts override these custom properties to match their brand. */
+.snx-office {
+  --snx-bg: #f3f4f6;
+  --snx-surface: #ffffff;
+  --snx-border: #d1d5db;
+  --snx-text: #111827;
+  --snx-muted: #6b7280;
+  --snx-accent: #2563eb;
+  --snx-accent-soft: #dbeafe;
+  --snx-selection: rgba(37, 99, 235, 0.18);
+  --snx-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  font-family: var(--snx-font);
+  color: var(--snx-text);
+  background: var(--snx-bg);
+  position: relative;
+  overflow: hidden;
+}
+.snx-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--snx-surface); border-bottom: 1px solid var(--snx-border); align-items: center; }
+.snx-tb-group { display: flex; align-items: center; gap: 2px; padding-right: 6px; margin-right: 4px; border-right: 1px solid var(--snx-border); }
+.snx-tb-group:last-child { border-right: 0; }
+.snx-tb-sep { width: 1px; height: 20px; background: var(--snx-border); margin: 0 4px; }
+.snx-tb-btn { min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid transparent; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font: 13px var(--snx-font); display: inline-flex; align-items: center; justify-content: center; }
+.snx-tb-btn:hover { background: var(--snx-bg); }
+.snx-tb-btn.active { background: var(--snx-accent-soft); border-color: var(--snx-accent); }
+.snx-tb-btn:disabled { opacity: .4; cursor: default; }
+.snx-tb-btn svg { width: 16px; height: 16px; }
+.snx-tb-select { height: 28px; border: 1px solid var(--snx-border); border-radius: 4px; background: var(--snx-surface); font: 13px var(--snx-font); color: inherit; }
+.snx-tb-color { width: 28px; height: 28px; padding: 0; border: 1px solid var(--snx-border); border-radius: 4px; background: none; }
+.snx-statusbar { display: flex; gap: 12px; align-items: center; padding: 2px 10px; font-size: 12px; color: var(--snx-muted); background: var(--snx-surface); border-top: 1px solid var(--snx-border); min-height: 24px; }
+.snx-statusbar .spacer { flex: 1; }
+.snx-dialog { position: absolute; z-index: 50; background: var(--snx-surface); border: 1px solid var(--snx-border); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 12px; font-size: 13px; }
+.snx-office[data-mode='view'] .snx-edit-only { display: none !important; }

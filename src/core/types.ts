@@ -1,0 +1,55 @@
+/**
+ * The contract every editor (docx, xlsx, pdf) implements. The host (<snx-office> or the
+ * Shipthis Angular wrapper) talks only to this interface.
+ */
+export type DocKind = 'docx' | 'xlsx' | 'pdf';
+
+export type EditorMode = 'view' | 'edit';
+
+export interface EditorOptions {
+  /** 'view' hides editing UI and refuses mutations. Default 'edit'. */
+  mode?: EditorMode;
+  /** File name shown in the title bar and used for downloads. */
+  fileName?: string;
+  /** Translate a user-facing English sentence. Default: identity. */
+  t?: (english: string) => string;
+  /** Hide the built-in toolbar (host renders its own). */
+  hideToolbar?: boolean;
+  /** Author name used for comments/annotations/track changes. */
+  author?: string;
+}
+
+export interface EditorEvents {
+  ready: { kind: DocKind };
+  change: { dirty: boolean };
+  error: { message: string; cause?: unknown };
+  save: { bytes: Uint8Array; mime: string; fileName: string };
+  selectionchange: Record<string, unknown>;
+}
+
+export interface OfficeEditor {
+  readonly kind: DocKind;
+  /** Load a document. Resolves when the first screen is painted. */
+  load(data: ArrayBuffer | Uint8Array): Promise<void>;
+  /** Serialize the current state back to the native format. */
+  save(): Promise<Uint8Array>;
+  /** Export to another format where supported (e.g. 'pdf', 'csv', 'html'). */
+  export?(format: string): Promise<Uint8Array | string>;
+  setMode(mode: EditorMode): void;
+  isDirty(): boolean;
+  undo(): void;
+  redo(): void;
+  print(): void;
+  /** Zoom as a factor; 1 = 100%. */
+  setZoom(zoom: number): void;
+  getZoom(): number;
+  find(query: string, opts?: { caseSensitive?: boolean; wholeWord?: boolean }): number;
+  destroy(): void;
+  on<K extends keyof EditorEvents>(type: K, fn: (e: EditorEvents[K]) => void): () => void;
+}
+
+export const MIME: Record<DocKind, string> = {
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pdf: 'application/pdf',
+};

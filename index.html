@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>snx-office demo</title>
+    <style>
+      html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+      body { display: flex; flex-direction: column; }
+      header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #ddd; }
+      #host { flex: 1; min-height: 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>snx-office</strong>
+      <input type="file" id="file" accept=".docx,.xlsx,.pdf" data-testid="file-input" />
+      <select id="fixture" data-testid="fixture-select"><option value="">Open a sample…</option></select>
+      <select id="mode" data-testid="mode-select"><option value="edit">Edit</option><option value="view">View</option></select>
+      <button id="save" data-testid="save-btn">Download</button>
+      <span id="status" data-testid="status"></span>
+    </header>
+    <snx-office id="host" data-testid="office-host"></snx-office>
+    <script type="module" src="/demo/main.ts"></script>
+  </body>
+</html>
