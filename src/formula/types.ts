@@ -46,6 +46,8 @@ export interface FormulaHost {
   getDefinedName(name: string): string | null;
   /** Iterate over every formula cell (for the initial build of the dependency graph). */
   forEachFormula(fn: (addr: CellAddress, formula: string) => void): void;
+  /** The workbook uses the 1904 date system (serial 0 = 1904-01-01); date functions follow it. */
+  readonly date1904?: boolean;
 }
 
 /**
@@ -58,7 +60,7 @@ export interface FormulaHost {
  *   engine.renameSheet(old, new)
  */
 export interface FormulaEngineApi {
-  rebuild(): void;
+  rebuild(opts?: { trustCached?: boolean }): CellAddress[];
   setCell(addr: CellAddress): CellAddress[];
   evaluate(formula: string, at: CellAddress): Scalar | Scalar[][];
   /** Insert (count > 0) or delete (count < 0) rows/cols at index on sheet; returns formulas that must be rewritten in the model. */

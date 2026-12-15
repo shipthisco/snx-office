@@ -1,14 +1,47 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import { resolve } from 'node:path';
+import { readFileSync, readdirSync } from 'node:fs';
 
-export default defineConfig({
+/** Ships the licence texts of the third-party files copied into dist/assets (pdf.js, its fonts and wasm). */
+function thirdPartyLicences(): Plugin {
+  const pdfjs = resolve(import.meta.dirname, 'node_modules/pdfjs-dist');
+  const files: [string, string][] = [['pdfjs-dist-LICENSE', resolve(pdfjs, 'LICENSE')]];
+  for (const dir of ['standard_fonts', 'wasm'])
+    for (const f of readdirSync(resolve(pdfjs, dir))) if (f.startsWith('LICENSE')) files.push([`pdfjs-dist-${dir}-${f}`, resolve(pdfjs, dir, f)]);
+  files.push(['fflate-LICENSE', resolve(import.meta.dirname, 'node_modules/fflate/LICENSE')]);
+  files.push(['pdf-lib-LICENSE', resolve(import.meta.dirname, 'node_modules/pdf-lib/LICENSE.md')]);
+  return {
+    name: 'snx-third-party-licences',
+    apply: 'build',
+    generateBundle() {
+      for (const [name, path] of files) this.emitFile({ type: 'asset', fileName: `licenses/${name}.txt`, source: readFileSync(path, 'utf8') });
+    },
+  };
+}
+
+export default defineConfig(({ command }) => ({
   root: '.',
+  // The library resolves its runtime assets (pdf.js workers, cmaps, fonts, wasm, save worker) relative
+  // to its own module URL, so a host can serve dist/ from any path.
+  base: command === 'build' ? './' : '/',
+  plugins: [thirdPartyLicences()],
   server: { port: 5310 },
   build: {
-    lib: { entry: resolve(__dirname, 'src/index.ts'), formats: ['es'], fileName: () => 'snx-office.js' },
-    rollupOptions: { external: [] },
+    lib: { entry: resolve(import.meta.dirname, 'src/index.ts'), formats: ['es'], fileName: () => 'snx-office.js' },
+    rollupOptions: {
+      external: [],
+      output: {
+        chunkFileNames: 'chunks/[name]-[hash].js',
+        assetFileNames: 'assets/[name]-[hash][extname]',
+      },
+    },
     target: 'es2022',
     sourcemap: true,
   },
+  worker: {
+    format: 'es',
+    // Fixed name so hosts that relocate assets (setAssetBaseUrl) can find it.
+    rollupOptions: { output: { entryFileNames: 'assets/pdf-save-worker.js', chunkFileNames: 'assets/pdf-save-worker-[name]-[hash].js' } },
+  },
   test: { environment: 'jsdom', include: ['src/**/*.test.ts'], testTimeout: 20000 },
-});
+}));

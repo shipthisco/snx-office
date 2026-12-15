@@ -1,0 +1,203 @@
+/* PDF viewer. Classes are prefixed snx-pdf-; colours come from the theme variables. */
+.snx-pdf { position: relative; }
+.snx-pdf .snx-pdf-root { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.snx-pdf .snx-pdf-body { flex: 1; min-height: 0; display: flex; position: relative; }
+
+.snx-pdf .snx-pdf-scroll {
+  flex: 1; min-width: 0; overflow: auto; position: relative; outline: none;
+  background: var(--snx-bg);
+  /* Text layers size themselves with round(down, …, var(--scale-round-x)). */
+  --scale-round-x: 1px; --scale-round-y: 1px;
+  overscroll-behavior: contain;
+}
+.snx-pdf .snx-pdf-content { position: relative; margin: 0; }
+
+.snx-pdf .snx-pdf-page {
+  position: absolute; left: 0; top: 0; background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18), 0 0 0 1px rgba(0, 0, 0, .06);
+  overflow: hidden; contain: strict;
+}
+.snx-pdf .snx-pdf-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.snx-pdf .snx-pdf-detail { position: absolute; display: block; }
+
+/* Text layer (pdf.js TextLayer output: transparent, absolutely placed spans). */
+.snx-pdf .snx-pdf-text {
+  position: absolute; left: 0; top: 0; overflow: clip; line-height: 1; opacity: 1;
+  text-align: initial; letter-spacing: normal; word-spacing: normal;
+  -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none;
+  transform-origin: 0 0; caret-color: CanvasText; z-index: 1;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.snx-pdf .snx-pdf-text :is(span, br) {
+  color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text;
+}
+.snx-pdf .snx-pdf-text > :not(.markedContent),
+.snx-pdf .snx-pdf-text .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1; --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.snx-pdf .snx-pdf-text .markedContent { display: contents; }
+.snx-pdf .snx-pdf-text ::selection { background: var(--snx-selection); color: transparent; }
+.snx-pdf .snx-pdf-text br::selection { background: transparent; }
+.snx-pdf .snx-pdf-text .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
+/* Highlight spans are nested inside a text span: they inherit its placement. */
+.snx-pdf .snx-pdf-text span.snx-pdf-hl.snx-pdf-hl {
+  position: static; display: inline; transform: none; font-size: inherit;
+  background: rgba(255, 196, 0, .45); border-radius: 2px; margin: -1px; padding: 1px;
+}
+.snx-pdf .snx-pdf-text span.snx-pdf-hl.selected { background: rgba(255, 120, 0, .65); box-shadow: 0 0 0 1px rgba(200, 80, 0, .8); }
+
+/* Layers laid out in unrotated page space and rotated as a whole. */
+.snx-pdf [data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.snx-pdf [data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.snx-pdf [data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+
+.snx-pdf .snx-pdf-links { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 2; pointer-events: none; }
+.snx-pdf .snx-pdf-link { position: absolute; display: block; pointer-events: auto; cursor: pointer; }
+.snx-pdf .snx-pdf-link:hover { background: rgba(255, 255, 0, .18); }
+
+/* Tools */
+.snx-pdf .snx-pdf-scroll.snx-pdf-hand { cursor: grab; }
+.snx-pdf .snx-pdf-scroll.snx-pdf-hand .snx-pdf-text { pointer-events: none; user-select: none; }
+.snx-pdf .snx-pdf-scroll.snx-pdf-grabbing { cursor: grabbing; }
+
+/* Toolbar extras */
+.snx-pdf .snx-pdf-page-input { width: 44px; height: 26px; text-align: center; border: 1px solid var(--snx-border); border-radius: 4px; font: 13px var(--snx-font); color: inherit; background: var(--snx-surface); }
+.snx-pdf .snx-pdf-page-count { font-size: 13px; color: var(--snx-muted); padding: 0 4px; white-space: nowrap; }
+.snx-pdf .snx-pdf-search-input { width: 170px; height: 26px; border: 1px solid var(--snx-border); border-radius: 4px; padding: 0 6px; font: 13px var(--snx-font); color: inherit; background: var(--snx-surface); }
+.snx-pdf .snx-pdf-search-input.snx-pdf-notfound { border-color: #dc2626; background: #fef2f2; }
+.snx-pdf .snx-pdf-search-count { font-size: 12px; color: var(--snx-muted); min-width: 64px; padding: 0 6px; white-space: nowrap; }
+
+/* Sidebar */
+.snx-pdf .snx-pdf-sidebar { width: 172px; flex: none; border-right: 1px solid var(--snx-border); background: var(--snx-surface); overflow: hidden; display: flex; flex-direction: column; }
+.snx-pdf .snx-pdf-sidebar[hidden] { display: none; }
+.snx-pdf .snx-pdf-thumbs { flex: 1; overflow: auto; padding: 10px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.snx-pdf .snx-pdf-thumbs[hidden], .snx-pdf .snx-pdf-outline[hidden] { display: none; }
+.snx-pdf .snx-pdf-thumb { border: 0; background: none; padding: 4px; border-radius: 4px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; color: inherit; font: 12px var(--snx-font); }
+.snx-pdf .snx-pdf-thumb:hover { background: var(--snx-bg); }
+.snx-pdf .snx-pdf-thumb.current { background: var(--snx-accent-soft); }
+.snx-pdf .snx-pdf-thumb.current .snx-pdf-thumb-img { outline: 2px solid var(--snx-accent); }
+.snx-pdf .snx-pdf-thumb-img { background: #fff; box-shadow: 0 0 0 1px var(--snx-border); overflow: hidden; }
+.snx-pdf .snx-pdf-thumb-img img { width: 100%; height: 100%; display: block; }
+.snx-pdf .snx-pdf-outline { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 6px 4px; font-size: 13px; }
+.snx-pdf .snx-pdf-outline-list { list-style: none; margin: 0; padding: 0 0 0 12px; }
+.snx-pdf .snx-pdf-outline > .snx-pdf-outline-list { padding-left: 0; }
+.snx-pdf .snx-pdf-outline-item { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.snx-pdf .snx-pdf-outline-item > .snx-pdf-outline-list { flex-basis: 100%; }
+.snx-pdf .snx-pdf-outline-toggle, .snx-pdf .snx-pdf-outline-spacer { width: 18px; flex: none; border: 0; background: none; padding: 2px 0; cursor: pointer; color: var(--snx-muted); font-size: 11px; }
+.snx-pdf .snx-pdf-outline-link { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 3px 4px; border-radius: 3px; cursor: pointer; color: inherit; font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snx-pdf .snx-pdf-outline-link:hover { background: var(--snx-bg); }
+.snx-pdf .snx-pdf-empty { color: var(--snx-muted); padding: 12px; }
+
+/* Dialogs */
+.snx-pdf .snx-pdf-modal { position: absolute; inset: 0; z-index: 60; background: rgba(17, 24, 39, .35); display: flex; align-items: center; justify-content: center; }
+.snx-pdf .snx-pdf-modal .snx-dialog { position: relative; min-width: 300px; max-width: min(520px, 92%); }
+.snx-pdf .snx-pdf-dialog-title { margin: 0 0 10px; font-size: 15px; }
+.snx-pdf .snx-pdf-pwform { display: flex; flex-direction: column; gap: 8px; }
+.snx-pdf .snx-pdf-pwform p { margin: 0; }
+.snx-pdf .snx-pdf-input { height: 30px; border: 1px solid var(--snx-border); border-radius: 4px; padding: 0 8px; font: 13px var(--snx-font); }
+.snx-pdf .snx-pdf-error { color: #dc2626; font-size: 12px; }
+.snx-pdf .snx-pdf-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.snx-pdf .snx-pdf-btn { height: 28px; padding: 0 12px; border: 1px solid var(--snx-border); border-radius: 4px; background: var(--snx-surface); color: inherit; font: 13px var(--snx-font); cursor: pointer; }
+.snx-pdf .snx-pdf-btn.primary { background: var(--snx-accent); border-color: var(--snx-accent); color: #fff; }
+.snx-pdf .snx-pdf-props { border-collapse: collapse; width: 100%; }
+.snx-pdf .snx-pdf-props th { text-align: left; font-weight: 500; color: var(--snx-muted); padding: 3px 12px 3px 0; white-space: nowrap; vertical-align: top; }
+.snx-pdf .snx-pdf-props td { padding: 3px 0; word-break: break-word; }
+.snx-pdf .snx-pdf-print-progress { left: 50%; top: 40%; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 8px; min-width: 260px; }
+.snx-pdf .snx-pdf-loading { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: var(--snx-muted); font-size: 13px; pointer-events: none; }
+.snx-pdf-print-frame { position: fixed; right: 0; bottom: 0; width: 0; height: 0; border: 0; visibility: hidden; }
+
+/* ---------- Editing ---------- */
+.snx-pdf .snx-pdf-editbar { border-top: 0; padding-top: 2px; }
+.snx-pdf .snx-pdf-editbar .snx-tb-select { font-size: 12px; }
+.snx-pdf .snx-pdf-sidebar.wide { width: 280px; }
+.snx-pdf .snx-pdf-thumb.selected .snx-pdf-thumb-img { outline: 2px dashed var(--snx-accent); outline-offset: 2px; }
+.snx-pdf .snx-pdf-thumb.drop-before { box-shadow: 0 -3px 0 var(--snx-accent); }
+.snx-pdf .snx-pdf-thumb.drop-after { box-shadow: 0 3px 0 var(--snx-accent); }
+
+/* Annotation overlay: unrotated page frame, rotated like the text layer. */
+.snx-pdf .snx-pdf-annots { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 3; pointer-events: none; }
+.snx-pdf .snx-pdf-annot-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.snx-pdf .snx-pdf-annot { pointer-events: none; }
+.snx-pdf .snx-pdf-annot-hl { mix-blend-mode: multiply; }
+.snx-pdf .snx-pdf-annot-hit { fill: transparent; stroke: none; }
+.snx-pdf .snx-pdf-annot-hitline { stroke: transparent; fill: none; }
+.snx-pdf .snx-pdf-annot-text { font-family: Helvetica, Arial, sans-serif; white-space: pre; user-select: none; }
+.snx-pdf .snx-pdf-annot.snx-pdf-editing { visibility: hidden; }
+.snx-pdf .snx-pdf-annot-frame { fill: none; stroke: var(--snx-accent); vector-effect: non-scaling-stroke; }
+.snx-pdf .snx-pdf-annot-handle { fill: #fff; stroke: var(--snx-accent); }
+.snx-pdf .snx-pdf-annot-preview { pointer-events: none; opacity: .85; }
+
+/* Select tool in edit mode: annotations are clickable; text stays selectable elsewhere. */
+.snx-office[data-mode='edit'] .snx-pdf-scroll.snx-pdf-tool-select .snx-pdf-annot-hit,
+.snx-office[data-mode='edit'] .snx-pdf-scroll.snx-pdf-tool-select .snx-pdf-annot-hl { pointer-events: all; cursor: pointer; }
+.snx-office[data-mode='edit'] .snx-pdf-scroll.snx-pdf-tool-select .snx-pdf-annot-hitline { pointer-events: stroke; cursor: pointer; }
+.snx-office[data-mode='edit'] .snx-pdf-scroll.snx-pdf-tool-select .snx-pdf-annot.selected :is(.snx-pdf-annot-hit, .snx-pdf-annot-hitline) { cursor: move; }
+.snx-office[data-mode='edit'] .snx-pdf-scroll.snx-pdf-tool-select .snx-pdf-annot-handle { pointer-events: all; }
+.snx-pdf .snx-pdf-annot-handle[data-handle='nw'], .snx-pdf .snx-pdf-annot-handle[data-handle='se'] { cursor: nwse-resize; }
+.snx-pdf .snx-pdf-annot-handle[data-handle='ne'], .snx-pdf .snx-pdf-annot-handle[data-handle='sw'] { cursor: nesw-resize; }
+.snx-pdf .snx-pdf-annot-handle[data-handle='n'], .snx-pdf .snx-pdf-annot-handle[data-handle='s'] { cursor: ns-resize; }
+.snx-pdf .snx-pdf-annot-handle[data-handle='e'], .snx-pdf .snx-pdf-annot-handle[data-handle='w'] { cursor: ew-resize; }
+/* Drawing tools capture the whole page. */
+.snx-office[data-mode='edit'] .snx-pdf-scroll.snx-pdf-drawing .snx-pdf-annots { pointer-events: all; cursor: crosshair; }
+.snx-office[data-mode='edit'] .snx-pdf-scroll.snx-pdf-drawing .snx-pdf-text { pointer-events: none; }
+.snx-pdf .snx-pdf-scroll.snx-pdf-marking .snx-pdf-text :is(span, br) { cursor: text; }
+
+/* Note popup and free text editor (in scroll content coordinates). */
+.snx-pdf .snx-pdf-popup {
+  position: absolute; z-index: 20; width: 240px; background: #fffbe6; border: 1px solid #e5c100; border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .18); padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px;
+}
+.snx-pdf .snx-pdf-popup-head { display: flex; justify-content: space-between; gap: 8px; color: var(--snx-text); }
+.snx-pdf .snx-pdf-popup-date { color: var(--snx-muted); white-space: nowrap; }
+.snx-pdf .snx-pdf-popup-text { min-height: 70px; resize: vertical; border: 1px solid var(--snx-border); border-radius: 4px; padding: 4px 6px; font: 13px var(--snx-font); background: #fff; }
+.snx-pdf .snx-pdf-popup-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.snx-pdf .snx-pdf-freetext-editor {
+  position: absolute; z-index: 20; resize: both; border: 1px dashed var(--snx-accent); background: rgba(255, 255, 255, .9);
+  padding: 2px; margin: 0; font-family: Helvetica, Arial, sans-serif; line-height: 1.2; outline: none; box-sizing: border-box;
+}
+.snx-pdf .snx-pdf-sig-canvas { display: block; width: 460px; max-width: 100%; height: 180px; border: 1px dashed var(--snx-border); border-radius: 4px; background: #fff; touch-action: none; cursor: crosshair; }
+
+/* Comments panel */
+.snx-pdf .snx-pdf-annot-panel { flex: 1; overflow: auto; display: flex; flex-direction: column; }
+.snx-pdf .snx-pdf-annot-panel[hidden] { display: none; }
+.snx-pdf .snx-pdf-panel-title { font-weight: 600; font-size: 13px; padding: 8px 10px; border-bottom: 1px solid var(--snx-border); }
+.snx-pdf .snx-pdf-annot-list { display: flex; flex-direction: column; }
+.snx-pdf .snx-pdf-annot-item { padding: 8px 10px; border-bottom: 1px solid var(--snx-border); cursor: pointer; font-size: 12px; display: flex; flex-direction: column; gap: 3px; outline: none; }
+.snx-pdf .snx-pdf-annot-item:hover, .snx-pdf .snx-pdf-annot-item:focus-visible { background: var(--snx-bg); }
+.snx-pdf .snx-pdf-annot-item.selected { background: var(--snx-accent-soft); }
+.snx-pdf .snx-pdf-annot-meta { display: flex; align-items: center; gap: 6px; }
+.snx-pdf .snx-pdf-annot-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; box-shadow: 0 0 0 1px rgba(0, 0, 0, .2); }
+.snx-pdf .snx-pdf-annot-page { color: var(--snx-muted); margin-left: auto; }
+.snx-pdf .snx-pdf-annot-del { border: 0; background: none; cursor: pointer; color: var(--snx-muted); font-size: 15px; line-height: 1; padding: 0 2px; }
+.snx-pdf .snx-pdf-annot-del:hover { color: #dc2626; }
+.snx-pdf .snx-pdf-annot-by { color: var(--snx-muted); }
+.snx-pdf .snx-pdf-annot-text { white-space: pre-wrap; word-break: break-word; }
+
+/* Form fields: native inputs over the widget rectangles. */
+.snx-pdf .snx-pdf-form { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: 4; pointer-events: none; }
+.snx-pdf .snx-pdf-form-field {
+  position: absolute; box-sizing: border-box; margin: 0; padding: 0 2px; pointer-events: auto; border: 1px solid transparent;
+  background: transparent; font-family: Helvetica, Arial, sans-serif; color: #000; border-radius: 0; outline: none;
+}
+.snx-pdf textarea.snx-pdf-form-field { resize: none; padding: 1px 2px; line-height: 1.15; overflow: auto; }
+.snx-pdf .snx-pdf-form-field:hover:not(:disabled) { border-color: var(--snx-accent); }
+.snx-pdf .snx-pdf-form-field:focus { border-color: var(--snx-accent); box-shadow: 0 0 0 2px var(--snx-selection); }
+.snx-pdf .snx-pdf-form-checkbox, .snx-pdf .snx-pdf-form-radio { appearance: auto; accent-color: #111827; padding: 0; }
+.snx-pdf .snx-pdf-form-field:disabled { color: #000; opacity: 1; cursor: default; }
+.snx-pdf .snx-pdf-hl-fields .snx-pdf-form-field:not(:disabled) { background-color: rgba(37, 99, 235, .13) !important; }
+.snx-pdf .snx-pdf-scroll.snx-pdf-drawing .snx-pdf-form { pointer-events: none; }
+.snx-pdf .snx-pdf-scroll.snx-pdf-drawing .snx-pdf-form-field { pointer-events: none; }
+
+/* Notices: save warnings, signature info, errors */
+.snx-pdf .snx-pdf-notice { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); z-index: 70; display: flex; gap: 10px; align-items: flex-start; max-width: min(640px, 92%); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--snx-border); background: var(--snx-surface); color: var(--snx-text); box-shadow: 0 6px 24px rgba(0, 0, 0, .15); font-size: 13px; line-height: 1.4; }
+.snx-pdf .snx-pdf-notice.warning { border-left: 4px solid #d97706; }
+.snx-pdf .snx-pdf-notice.error { border-left: 4px solid #dc2626; }
+.snx-pdf .snx-pdf-notice.info { border-left: 4px solid var(--snx-accent); }
+.snx-pdf .snx-pdf-notice-detail { margin-top: 4px; color: var(--snx-muted); font-size: 12px; white-space: pre-wrap; max-height: 120px; overflow: auto; }
+.snx-pdf .snx-pdf-notice-close { border: 0; background: none; color: var(--snx-muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }

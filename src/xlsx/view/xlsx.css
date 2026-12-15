@@ -1,0 +1,30 @@
+/* XLSX editor chrome and grid. Uses the shared theme variables from core/theme.css. */
+.snx-xlsx { --snx-xlsx-tab-color: transparent; }
+.snx-xlsx-root { display: flex; flex-direction: column; height: 100%; min-height: 0; width: 100%; overflow: hidden; }
+.snx-xlsx-fbar { display: flex; align-items: stretch; gap: 0; background: var(--snx-surface); border-bottom: 1px solid var(--snx-border); min-height: 28px; }
+.snx-xlsx-namebox { width: 96px; flex: none; border: 0; border-right: 1px solid var(--snx-border); padding: 0 8px; font: 13px var(--snx-font); color: var(--snx-text); background: var(--snx-surface); outline: none; }
+.snx-xlsx-namebox:focus { box-shadow: inset 0 0 0 2px var(--snx-accent); }
+.snx-xlsx-namebox.snx-xlsx-invalid { box-shadow: inset 0 0 0 2px #d93025; }
+.snx-xlsx-fx { flex: none; display: flex; align-items: center; padding: 0 10px; font: italic 600 13px Georgia, 'Times New Roman', serif; color: var(--snx-muted); border-right: 1px solid var(--snx-border); user-select: none; }
+.snx-xlsx-formula { flex: 1; min-width: 0; border: 0; resize: none; padding: 5px 8px; font: 13px var(--snx-font); line-height: 18px; color: var(--snx-text); background: var(--snx-surface); outline: none; overflow: hidden; white-space: pre; }
+.snx-xlsx-formula:focus:not([readonly]) { box-shadow: inset 0 0 0 2px var(--snx-accent); }
+.snx-xlsx-grid { position: relative; flex: 1 1 0; min-height: 0; overflow: auto; background: #fff; outline: none; overscroll-behavior: contain; }
+.snx-xlsx-content { position: relative; }
+.snx-xlsx-layer { position: sticky; top: 0; left: 0; overflow: hidden; touch-action: none; cursor: cell; }
+.snx-xlsx-canvas, .snx-xlsx-overlay { position: absolute; top: 0; left: 0; display: block; }
+.snx-xlsx-overlay { pointer-events: none; }
+.snx-xlsx-tabs { display: flex; align-items: stretch; min-height: 30px; background: var(--snx-bg); border-top: 1px solid var(--snx-border); overflow: hidden; }
+.snx-xlsx-tabactions { display: flex; align-items: center; flex: none; }
+.snx-xlsx-tabactions:empty { display: none; }
+.snx-xlsx-tablist { display: flex; align-items: stretch; overflow-x: auto; scrollbar-width: thin; flex: 1; min-width: 0; }
+.snx-xlsx-tab { position: relative; flex: none; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-right: 1px solid var(--snx-border); background: transparent; padding: 0 16px; font: 13px var(--snx-font); color: var(--snx-text); cursor: pointer; }
+.snx-xlsx-tab::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: 0; height: 3px; background: var(--snx-xlsx-tab-color); border-radius: 2px 2px 0 0; }
+.snx-xlsx-tab:hover { background: var(--snx-surface); }
+.snx-xlsx-tab.active { background: var(--snx-surface); color: var(--snx-accent); font-weight: 600; box-shadow: inset 0 2px 0 var(--snx-accent); }
+.snx-xlsx-status .snx-xlsx-stat { white-space: nowrap; }
+.snx-xlsx-status .snx-xlsx-stat:empty { display: none; }
+.snx-xlsx-zbtn { width: 22px; height: 20px; border: 0; background: transparent; color: inherit; font: 15px var(--snx-font); cursor: pointer; border-radius: 4px; padding: 0; }
+.snx-xlsx-zbtn:hover { background: var(--snx-bg); }
+.snx-xlsx-zoomsel { height: 20px; border: 1px solid transparent; background: transparent; font: 12px var(--snx-font); color: inherit; border-radius: 4px; }
+.snx-xlsx-zoomsel:hover { border-color: var(--snx-border); }
+@media print { .snx-xlsx .snx-toolbar, .snx-xlsx-fbar, .snx-xlsx-tabs, .snx-xlsx-status { display: none; } }
