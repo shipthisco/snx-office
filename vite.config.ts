@@ -27,7 +27,16 @@ export default defineConfig(({ command }) => ({
   plugins: [thirdPartyLicences()],
   server: { port: 5310 },
   build: {
-    lib: { entry: resolve(import.meta.dirname, 'src/index.ts'), formats: ['es'], fileName: () => 'snx-office.js' },
+    lib: {
+      // Separate entries so hosts can import the headless APIs without the UI (and in Web Workers).
+      entry: {
+        'snx-office': resolve(import.meta.dirname, 'src/index.ts'),
+        sheets: resolve(import.meta.dirname, 'src/headless/sheets.ts'),
+        pdf: resolve(import.meta.dirname, 'src/headless/pdf.ts'),
+      },
+      formats: ['es'],
+      fileName: (_format, name) => `${name}.js`,
+    },
     rollupOptions: {
       external: [],
       output: {
