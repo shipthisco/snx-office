@@ -21,6 +21,11 @@ export interface ReadRowsOptions {
   defval?: CellValue;
   /** Keep rows whose cells are all empty. Default false. */
   blankrows?: boolean;
+  /**
+   * Replace number formats by built-in id when producing display text, e.g. `{ 14: 'm/d/yy' }` to keep the
+   * two-digit-year short date older spreadsheet libraries produced (Excel itself shows a 4-digit year).
+   */
+  numFmtOverrides?: Record<number, string>;
 }
 
 /** Names of the sheets in a workbook, in order. */
@@ -67,31 +72,50 @@ function sheetArrays(wb: Workbook, sheet: Sheet, opts: ReadRowsOptions): CellVal
   const used = sheet.usedRange();
   if (!used) return [];
   const defval = opts.defval !== undefined ? opts.defval : '';
+  // Data often does not start at A1 (a title row left blank, an empty first column): start at the first
+  // non-empty row and column, like Excel's table detection.
+  const { r0, c0 } = dataOrigin(sheet, used.r2, used.c2);
   const rows: CellValue[][] = [];
-  for (let r = 0; r <= used.r2; r++) {
+  for (let r = r0; r <= used.r2; r++) {
     const row: CellValue[] = [];
     let any = false;
-    for (let c = 0; c <= used.c2; c++) {
+    for (let c = c0; c <= used.c2; c++) {
       const v = sheet.getValue(r, c);
       if (v === null || v === '') {
         row.push(defval);
         continue;
       }
       any = true;
-      row.push(opts.raw ? rawValue(v) : displayText(wb, sheet, r, c, v));
+      row.push(opts.raw ? rawValue(v) : displayText(wb, sheet, r, c, v, opts.numFmtOverrides));
     }
     if (any || opts.blankrows) rows.push(row);
   }
   return rows;
 }
 
+function dataOrigin(sheet: Sheet, r2: number, c2: number): { r0: number; c0: number } {
+  let r0 = -1;
+  let c0 = c2;
+  for (let r = 0; r <= r2; r++) {
+    for (let c = 0; c <= c2; c++) {
+      const v = sheet.getValue(r, c);
+      if (v === null || v === '') continue;
+      if (r0 < 0) r0 = r;
+      if (c < c0) c0 = c;
+      break;
+    }
+  }
+  return { r0: Math.max(r0, 0), c0 };
+}
+
 function rawValue(v: Scalar): CellValue {
   return v instanceof FormulaError ? v.code : v;
 }
 
-function displayText(wb: Workbook, sheet: Sheet, r: number, c: number, v: Scalar): string {
+function displayText(wb: Workbook, sheet: Sheet, r: number, c: number, v: Scalar, overrides?: Record<number, string>): string {
   if (v instanceof FormulaError) return v.code;
-  const code = wb.styles.resolve(sheet.getStyle(r, c)).numFmt;
+  const style = wb.styles.resolve(sheet.getStyle(r, c));
+  const code = overrides?.[style.numFmtId] ?? style.numFmt;
   return formatValue(v, code, { date1904: wb.date1904 }).text;
 }
 

@@ -811,7 +811,12 @@ export function formatNumber(n: number, code: string, opts?: FormatOptions): For
   const c = compile(code);
   const { sec, neg, value } = pickSection(c, n);
   const res: FormatResult = { text: '', color: sec.color };
-  if (sec.isDate) res.text = value < 0 && !sec.toks.some((t) => t.k === 'date' && (t.t === 'H' || t.t === 'N' || t.t === 'S')) ? '#'.repeat(11) : (neg ? '-' : '') + renderDate(Math.abs(value), sec, opts);
+  if (sec.isDate) {
+    // Elapsed formats ([h] [m] [s]) show negative durations with a sign; clock/calendar formats show ####.
+    const elapsed = sec.toks.some((t) => t.k === 'date' && (t.t === 'H' || t.t === 'N' || t.t === 'S'));
+    if (value < 0) res.text = elapsed ? '-' + renderDate(-value, sec, opts) : '#'.repeat(11);
+    else res.text = (neg ? '-' : '') + renderDate(value, sec, opts);
+  }
   else if (sec.isText) res.text = sec.toks.map((t) => (t.k === 'lit' ? t.s : t.k === 'text' ? formatGeneral(n) : '')).join('');
   else res.text = renderNumber(Math.abs(value), sec, neg);
   return extractFill(res);

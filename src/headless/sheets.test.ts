@@ -43,4 +43,18 @@ describe('headless sheets (no DOM)', () => {
   it('parses CSV', () => {
     expect(readCsvArrays('a,b\n"x,1",2\n')).toEqual([['a', 'b'], ['x,1', '2']]);
   });
+
+  it('finds data that does not start at A1', () => {
+    const bytes = writeWorkbook([{ name: 'S', rows: [[], [null, 'Ref', 'Qty'], [null, 'A1', 3]] }]);
+    expect(readSheetRows(bytes, { raw: true })).toEqual([{ Ref: 'A1', Qty: 3 }]);
+  });
+
+  it('applies number-format overrides by built-in id only', () => {
+    const rows = (fmt: string) => writeWorkbook([{ name: 'S', rows: [['When'], [new Date(2024, 2, 9)]] }], { dateFormat: fmt });
+    const shortDate = rows('m/d/yyyy'); // Excel's built-in id 14
+    expect(readSheetRows(shortDate)[0]['When']).toBe('3/9/2024');
+    expect(readSheetRows(shortDate, { numFmtOverrides: { 14: 'm/d/yy' } })[0]['When']).toBe('3/9/24');
+    const custom = rows('yyyy-mm-dd');
+    expect(readSheetRows(custom, { numFmtOverrides: { 14: 'm/d/yy' } })[0]['When']).toBe('2024-03-09');
+  });
 });
