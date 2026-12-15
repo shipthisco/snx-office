@@ -20,9 +20,9 @@ function thirdPartyLicences(): Plugin {
 }
 
 /**
- * Host bundlers (webpack, Rollup, esbuild) treat `new URL('literal', import.meta.url)` as an asset to bundle and
- * may parse it as code. The library resolves its own runtime assets (see src/core/assets.ts), so the literal is
- * hidden behind a call that bundlers leave alone.
+ * Host bundlers (webpack, Rollup, esbuild) treat `new URL(x, import.meta.url)` as an asset or module context to
+ * bundle and may parse it as code. The library resolves its own runtime assets (see src/core/assets.ts), so both
+ * arguments are hidden behind names that bundlers leave alone.
  */
 function opaqueAssetUrls(): Plugin {
   const re = /new URL\((["'`])(\.{1,2}\/(?:assets|chunks)\/[^"'`]+)\1,\s*import\.meta\.url\)/g;
@@ -32,8 +32,10 @@ function opaqueAssetUrls(): Plugin {
     renderChunk(code) {
       if (!re.test(code)) return null;
       re.lastIndex = 0;
-      const out = code.replace(re, (_m, q, path) => `new URL(__snxAssetPath(${q}${path}${q}), import.meta.url)`);
-      return { code: `const __snxAssetPath = (p) => p;\n${out}`, map: null };
+      // webpack also rewrites `new URL(<expr>, import.meta.url)` into a module context, so the base goes through a
+      // variable too. setAssetBaseUrl() maps every asset onto the host's base by file name (src/core/assets.ts).
+      const out = code.replace(re, (_m, q, path) => `new URL(__snxAssetPath(${q}${path}${q}), __snxModuleUrl)`);
+      return { code: `const __snxAssetPath = (p) => p;\nconst __snxModuleUrl = import.meta.url;\n${out}`, map: null };
     },
   };
 }
