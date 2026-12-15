@@ -23,12 +23,13 @@ export function fixture(name: string): Uint8Array {
   return new Uint8Array(fs.readFileSync(`${ROOT}/fixtures/${name}`));
 }
 
-const PY = `${ROOT}/.venv-fixtures/bin/python`;
+// CI sets SNX_PYTHON to an interpreter with python-docx/openpyxl; locally the fixtures venv is used.
+const PY = proc.env['SNX_PYTHON'] ?? `${ROOT}/.venv-fixtures/bin/python`;
 const OUT = proc.env['SNX_SCRATCH'] ?? '/tmp/snx-docx-tests';
 
 /** Write bytes to the scratch dir and open them with python-docx. Returns its output, or null if no venv. */
 export function pythonDocxOpens(bytes: Uint8Array, name: string): string | null {
-  if (!fs.existsSync(PY)) return null;
+  if (!proc.env['SNX_PYTHON'] && !fs.existsSync(PY)) return null;
   fs.mkdirSync(OUT, { recursive: true });
   const file = `${OUT}/${name}`;
   fs.writeFileSync(file, bytes);
