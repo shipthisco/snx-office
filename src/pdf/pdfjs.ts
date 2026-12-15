@@ -14,7 +14,13 @@ const fonts = import.meta.glob('../../node_modules/pdfjs-dist/standard_fonts/*.{
   string,
   string
 >;
-const wasm = import.meta.glob('../../node_modules/pdfjs-dist/wasm/*.{wasm,js}', { query: '?url&no-inline', import: 'default', eager: true }) as Record<string, string>;
+// Image decoders only. pdf.js's QuickJS sandbox (quickjs-eval.*) runs JavaScript embedded in PDFs, which we do
+// not support; shipping it also broke webpack-based hosts, which parse its emscripten loader.
+const wasm = import.meta.glob(['../../node_modules/pdfjs-dist/wasm/*.{wasm,js}', '!**/quickjs-eval.*'], {
+  query: '?url&no-inline',
+  import: 'default',
+  eager: true,
+}) as Record<string, string>;
 
 function byName(m: Record<string, string>): Map<string, string> {
   return new Map(Object.entries(m).map(([k, v]) => [k.slice(k.lastIndexOf('/') + 1), v]));

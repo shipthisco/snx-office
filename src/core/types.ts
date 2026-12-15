@@ -44,6 +44,8 @@ export interface OfficeEditor {
   setZoom(zoom: number): void;
   getZoom(): number;
   find(query: string, opts?: { caseSensitive?: boolean; wholeWord?: boolean }): number;
+  /** Scroll to a 1-based page, where the format has pages (PDF). */
+  goToPage?(page: number): void;
   destroy(): void;
   on<K extends keyof EditorEvents>(type: K, fn: (e: EditorEvents[K]) => void): () => void;
 }

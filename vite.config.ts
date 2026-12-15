@@ -19,12 +19,31 @@ function thirdPartyLicences(): Plugin {
   };
 }
 
+/**
+ * Host bundlers (webpack, Rollup, esbuild) treat `new URL('literal', import.meta.url)` as an asset to bundle and
+ * may parse it as code. The library resolves its own runtime assets (see src/core/assets.ts), so the literal is
+ * hidden behind a call that bundlers leave alone.
+ */
+function opaqueAssetUrls(): Plugin {
+  const re = /new URL\((["'`])(\.{1,2}\/(?:assets|chunks)\/[^"'`]+)\1,\s*import\.meta\.url\)/g;
+  return {
+    name: 'snx-opaque-asset-urls',
+    apply: 'build',
+    renderChunk(code) {
+      if (!re.test(code)) return null;
+      re.lastIndex = 0;
+      const out = code.replace(re, (_m, q, path) => `new URL(__snxAssetPath(${q}${path}${q}), import.meta.url)`);
+      return { code: `const __snxAssetPath = (p) => p;\n${out}`, map: null };
+    },
+  };
+}
+
 export default defineConfig(({ command }) => ({
   root: '.',
   // The library resolves its runtime assets (pdf.js workers, cmaps, fonts, wasm, save worker) relative
   // to its own module URL, so a host can serve dist/ from any path.
   base: command === 'build' ? './' : '/',
-  plugins: [thirdPartyLicences()],
+  plugins: [thirdPartyLicences(), opaqueAssetUrls()],
   server: { port: 5310 },
   build: {
     lib: {
@@ -49,6 +68,7 @@ export default defineConfig(({ command }) => ({
   },
   worker: {
     format: 'es',
+    plugins: () => [opaqueAssetUrls()],
     // Fixed name so hosts that relocate assets (setAssetBaseUrl) can find it.
     rollupOptions: { output: { entryFileNames: 'assets/pdf-save-worker.js', chunkFileNames: 'assets/pdf-save-worker-[name]-[hash].js' } },
   },
