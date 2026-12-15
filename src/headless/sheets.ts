@@ -119,13 +119,18 @@ function displayText(wb: Workbook, sheet: Sheet, r: number, c: number, v: Scalar
   return formatValue(v, code, { date1904: wb.date1904 }).text;
 }
 
+/** Keys are unique even when a header already looks like a generated one (Name, Name, Name_1 → Name, Name_1, Name_1_1). */
 function uniqueHeaders(names: string[]): string[] {
-  const seen = new Map<string, number>();
+  const taken = new Set<string>();
+  const counts = new Map<string, number>();
   return names.map((raw) => {
     const base = raw === '' ? '__EMPTY' : raw;
-    const n = seen.get(base);
-    seen.set(base, (n ?? -1) + 1);
-    return n === undefined ? base : `${base}_${n + 1}`;
+    let key = base;
+    let n = counts.get(base) ?? 0;
+    while (taken.has(key)) key = `${base}_${++n}`;
+    counts.set(base, n);
+    taken.add(key);
+    return key;
   });
 }
 

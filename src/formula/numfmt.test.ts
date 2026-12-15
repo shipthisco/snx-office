@@ -91,9 +91,10 @@ describe('numfmt: numbers', () => {
 });
 
 describe('numfmt: dates and times', () => {
-  it('shows negative elapsed durations with a sign and negative clock times as ####', () => {
-    expect(formatNumber(-1.5, '[h]:mm').text).toBe('-36:00');
-    expect(formatNumber(-0.25, '[mm]:ss').text).toBe('-360:00');
+  it('shows negative times as #### in the 1900 system and signed elapsed durations in 1904', () => {
+    expect(formatNumber(-1.5, '[h]:mm').text).toBe('#'.repeat(11));
+    expect(formatNumber(-1.5, '[h]:mm', { date1904: true }).text).toBe('-36:00');
+    expect(formatNumber(-0.25, '[mm]:ss', { date1904: true }).text).toBe('-360:00');
     expect(formatNumber(-1, 'h:mm').text).toBe('#'.repeat(11));
     expect(formatNumber(-1, 'yyyy-mm-dd').text).toBe('#'.repeat(11));
   });

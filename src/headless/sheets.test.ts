@@ -57,4 +57,9 @@ describe('headless sheets (no DOM)', () => {
     const custom = rows('yyyy-mm-dd');
     expect(readSheetRows(custom, { numFmtOverrides: { 14: 'm/d/yy' } })[0]['When']).toBe('2024-03-09');
   });
+
+  it('keeps header keys unique when a header looks like a generated duplicate', () => {
+    const bytes = writeWorkbook([{ name: 'S', rows: [['Name', 'Name', 'Name_1'], [1, 2, 3]] }]);
+    expect(readSheetRows(bytes, { raw: true })).toEqual([{ Name: 1, Name_1: 2, Name_1_1: 3 }]);
+  });
 });

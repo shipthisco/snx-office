@@ -812,9 +812,10 @@ export function formatNumber(n: number, code: string, opts?: FormatOptions): For
   const { sec, neg, value } = pickSection(c, n);
   const res: FormatResult = { text: '', color: sec.color };
   if (sec.isDate) {
-    // Elapsed formats ([h] [m] [s]) show negative durations with a sign; clock/calendar formats show ####.
+    // Excel's 1900 date system cannot show negative dates or times, elapsed ([h] [m] [s]) included: ####.
+    // The 1904 system shows negative elapsed durations with a sign.
     const elapsed = sec.toks.some((t) => t.k === 'date' && (t.t === 'H' || t.t === 'N' || t.t === 'S'));
-    if (value < 0) res.text = elapsed ? '-' + renderDate(-value, sec, opts) : '#'.repeat(11);
+    if (value < 0) res.text = elapsed && opts?.date1904 ? '-' + renderDate(-value, sec, opts) : '#'.repeat(11);
     else res.text = (neg ? '-' : '') + renderDate(value, sec, opts);
   }
   else if (sec.isText) res.text = sec.toks.map((t) => (t.k === 'lit' ? t.s : t.k === 'text' ? formatGeneral(n) : '')).join('');
