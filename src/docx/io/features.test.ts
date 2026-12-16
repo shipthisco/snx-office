@@ -138,4 +138,16 @@ describe('OOXML features', () => {
     const re = readDocx(bytes);
     expect(paragraphText(re.body.blocks[0] as Paragraph)).toBe('Prefixed!');
   });
+
+  it('keeps a non-breaking and a soft hyphen as Word wrote them when the paragraph is edited', () => {
+    const body = '<w:p><w:r><w:t>Non</w:t><w:noBreakHyphen/><w:t xml:space="preserve">Performance and co</w:t><w:softHyphen/><w:t>operate</w:t></w:r></w:p>' + SECT;
+    const doc = readDocx(docWithBody(body));
+    const p = doc.body.blocks[0] as Paragraph;
+    expect(paragraphText(p)).toBe('Non\u2011Performance and co\u00ADoperate');
+    insertText(doc, { para: p.id, offset: paragraphText(p).length }, '!');
+    const bytes = writeDocx(doc);
+    const xml = OpcPackage.read(bytes).text('word/document.xml')!;
+    expect(xml).toMatch(/Non<\/w:t><\/w:r><w:r><w:noBreakHyphen\/><\/w:r><w:r><w:t[^>]*>Performance and co<\/w:t><\/w:r><w:r><w:softHyphen\/><\/w:r><w:r><w:t>operate!</);
+    expect(paragraphText(readDocx(bytes).body.blocks[0] as Paragraph)).toBe('Non\u2011Performance and co\u00ADoperate!');
+  });
 });

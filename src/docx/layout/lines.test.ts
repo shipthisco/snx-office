@@ -50,6 +50,19 @@ describe('line breaking', () => {
     expect(first.endsWith(' ') || first.endsWith('-')).toBe(true);
   });
 
+  it('breaks after a soft hyphen that Word stored as its own element', () => {
+    // 78 chars, then "abcde" + soft hyphen = 84 chars fit in 624px; the rest of the word does not.
+    const p: Paragraph = {
+      ...para(''),
+      inlines: [
+        { type: 'text', props: {}, text: words(13) + ' abcde' },
+        { type: 'raw', xml: '<w:softHyphen/>', inRun: true, props: {}, text: '\u00AD' },
+        { type: 'text', props: {}, text: 'fghijklmn' },
+      ],
+    };
+    expect(layout(p).lines.map((l) => l.end)).toEqual([84, 93]);
+  });
+
   it('aligns center and right, and justifies all but the last line', () => {
     const c = layout(para('abc', { jc: 'center' }));
     expect(c.lines[0].frags[0].x).toBeCloseTo((COL - 3 * CH) / 2, 1);

@@ -348,10 +348,10 @@ function readRun(ctx: ReadCtx, r: XEl, out: Inline[]): void {
         out.push({ type: 'break', props, kind: 'line' });
         break;
       case 'w:noBreakHyphen':
-        pushText('‑');
+        rawRun(c, { text: '\u2011' });
         break;
       case 'w:softHyphen':
-        pushText('­');
+        rawRun(c, { text: '\u00AD' });
         break;
       case 'w:sym': {
         const code = parseInt(c.attrs['w:char'] ?? '', 16);
