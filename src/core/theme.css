@@ -18,6 +18,17 @@
   background: var(--snx-bg);
   position: relative;
   overflow: hidden;
+  /* Hosts' inherited text styles (e.g. a text-center wrapper) must not leak into documents. */
+  text-align: start;
+  text-indent: 0;
+  line-height: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
+  white-space: normal;
+  text-transform: none;
+  font-size: 14px;
+  font-weight: 400;
+  font-style: normal;
 }
 .snx-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px; background: var(--snx-surface); border-bottom: 1px solid var(--snx-border); align-items: center; }
 .snx-tb-group { display: flex; align-items: center; gap: 2px; padding-right: 6px; margin-right: 4px; border-right: 1px solid var(--snx-border); }

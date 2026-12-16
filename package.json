@@ -1,14 +1,31 @@
 {
   "name": "@shipthisco/snx-office",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.5",
   "type": "module",
   "description": "Shipthis in-house DOCX, XLSX and PDF viewer/editor as framework-agnostic web components",
   "main": "./dist/snx-office.js",
   "module": "./dist/snx-office.js",
   "types": "./dist/types/index.d.ts",
-  "exports": { ".": { "types": "./dist/types/index.d.ts", "import": "./dist/snx-office.js" } },
-  "files": ["dist"],
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/snx-office.js"
+    },
+    "./sheets": {
+      "types": "./dist/types/headless/sheets.d.ts",
+      "import": "./dist/sheets.js"
+    },
+    "./pdf": {
+      "types": "./dist/types/headless/pdf.d.ts",
+      "import": "./dist/pdf.js"
+    },
+    "./assets/*": "./dist/assets/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build && tsc -p tsconfig.build.json",
@@ -16,11 +33,32 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test",
-    "fixtures": "node scripts/make-fixtures.mjs"
+    "fixtures": "node scripts/make-fixtures.mjs",
+    "prepublishOnly": "npm run build"
   },
-  "dependencies": { "fflate": "^0.8.4", "pdf-lib": "^1.17.1", "pdfjs-dist": "^6.5.438" },
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438"
+  },
   "devDependencies": {
-    "@playwright/test": "^1.66.0", "@vitest/coverage-v8": "^5.1.2", "jsdom": "^31.3.0",
-    "typescript": "^5.9.3", "vite": "^8.4.4", "vitest": "^5.1.2"
+    "@playwright/test": "^1.66.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shipthisco/snx-office.git"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

@@ -1,0 +1,33 @@
+/* DOCX viewer. Page content is absolutely positioned from our own layout; the browser never lays out text flow. */
+.snx-docx-app { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
+.snx-docx-root { display: flex; flex-direction: column; flex: 1; min-height: 0; position: relative; }
+.snx-docx-findbar { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.snx-docx-findbar input { height: 26px; width: 180px; padding: 0 6px; border: 1px solid var(--snx-border); border-radius: 4px; font: 13px var(--snx-font); color: inherit; background: var(--snx-surface); }
+.snx-docx-findbar .snx-docx-findcount { min-width: 56px; font-size: 12px; color: var(--snx-muted); text-align: center; }
+.snx-docx-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--snx-bg); outline: none; overscroll-behavior: contain; }
+.snx-docx-sizer { position: relative; margin: 0 auto; }
+.snx-docx-layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.snx-docx-page {
+  position: absolute; background: #fff; overflow: hidden; contain: strict;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.05);
+}
+.snx-docx-content, .snx-docx-overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.snx-docx-overlay { pointer-events: none; }
+.snx-docx-content { color: #000; cursor: text; }
+.snx-docx-line { position: absolute; white-space: pre; }
+.snx-docx-t { position: absolute; top: 0; white-space: pre; font-kerning: normal; text-rendering: optimizeLegibility; }
+.snx-docx-img { position: absolute; display: block; user-select: none; -webkit-user-drag: none; }
+.snx-docx-img-missing { position: absolute; box-sizing: border-box; border: 1px dashed #9ca3af; background: #f3f4f6; }
+.snx-docx-rect, .snx-docx-rule { position: absolute; }
+.snx-docx-hf { opacity: 1; }
+.snx-docx-link { cursor: pointer; }
+.snx-docx-ins { text-decoration-line: underline !important; text-decoration-color: #1d7a3a !important; color: #1d7a3a !important; }
+.snx-docx-del { text-decoration-line: line-through !important; text-decoration-color: #b42318 !important; color: #b42318 !important; }
+.snx-docx-hl { position: absolute; background: rgba(250, 204, 21, 0.45); mix-blend-mode: multiply; }
+.snx-docx-hl.current { background: rgba(249, 115, 22, 0.55); }
+.snx-docx-sel { position: absolute; background: var(--snx-selection); }
+.snx-docx-status-page, .snx-docx-status-words { white-space: nowrap; }
+.snx-office[data-mode='view'] .snx-docx-content { cursor: default; }
+@media print {
+  .snx-docx-page { box-shadow: none; }
+}

@@ -1,0 +1,10 @@
+export { XlsxEditor, createXlsxEditor } from './editor';
+export { SheetView, type SheetViewEvents, type Hit, type HitArea, type ExtraHighlight } from './sheetView';
+export { GridInteraction, autofitSize } from './interact';
+export * from './selection';
+export { AxisLayout, colWidthToPx, pxToColWidth, ptToPx, pxToPt, defaultColPx } from './axis';
+export { formatCell, StyleCache, DisplayCache, type CellDisplay } from './cellCache';
+export { computeStats, computeStatsAsync, type SelectionStats } from './stats';
+export { editText, resolveAddress } from './text';
+export { FormulaBar, SheetTabs, StatusBar } from './chrome';
+export type { CellDecoration, CellDecorator } from './paint';

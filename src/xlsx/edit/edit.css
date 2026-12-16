@@ -1,0 +1,84 @@
+/* XLSX editing UI: in-cell editor, autocomplete, menus, dialogs, find panel, filter buttons, tabs. */
+
+/* In-cell editor: a transparent textarea over a coloured mirror with the same metrics. */
+.snx-xlsx-ce { position: absolute; z-index: 5; box-sizing: border-box; border: 2px solid var(--snx-accent, #1a73e8); box-shadow: 0 2px 6px rgba(0,0,0,.18); background: #fff; overflow: hidden; }
+.snx-xlsx-ce-mirror, .snx-xlsx-ce-input { position: absolute; inset: 0; margin: 0; padding: 0 3px; box-sizing: border-box; font: inherit; line-height: inherit; letter-spacing: normal; text-align: inherit; white-space: pre; overflow-wrap: normal; word-break: normal; border: 0; tab-size: 8; }
+.snx-xlsx-ce.wrap .snx-xlsx-ce-mirror, .snx-xlsx-ce.wrap .snx-xlsx-ce-input { white-space: pre-wrap; overflow-wrap: anywhere; }
+.snx-xlsx-ce-mirror { color: inherit; text-decoration: inherit; pointer-events: none; overflow: hidden; }
+.snx-xlsx-ce-input { color: transparent; background: transparent; resize: none; outline: none; overflow: hidden; text-decoration: none; }
+.snx-xlsx-ce-input::selection { background: rgba(26, 115, 232, .28); color: transparent; }
+
+.snx-xlsx-ac { position: absolute; z-index: 6; min-width: 160px; max-height: 240px; overflow: auto; background: var(--snx-surface, #fff); border: 1px solid var(--snx-border, #d1d5db); border-radius: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.16); font: 12px var(--snx-font); padding: 2px 0; }
+.snx-xlsx-ac-item { padding: 3px 10px; cursor: pointer; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.snx-xlsx-ac-item:hover, .snx-xlsx-ac-item.active { background: var(--snx-accent-soft, #dbeafe); }
+.snx-xlsx-hint { position: absolute; z-index: 6; background: #fffbe6; border: 1px solid #e5d58f; border-radius: 3px; padding: 2px 8px; font: 12px var(--snx-font); color: #333; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.12); pointer-events: none; }
+.snx-xlsx-hint b { color: var(--snx-accent, #1a73e8); }
+
+/* Menus */
+.snx-xlsx-menu { position: absolute; z-index: 60; min-width: 190px; max-height: 80%; overflow: auto; background: var(--snx-surface, #fff); border: 1px solid var(--snx-border, #d1d5db); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.18); padding: 4px 0; font: 13px var(--snx-font); color: var(--snx-text); outline: none; }
+.snx-xlsx-menu-item { display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; padding: 5px 14px 5px 6px; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.snx-xlsx-menu-item:hover:not(:disabled), .snx-xlsx-menu-item:focus-visible { background: var(--snx-bg, #f3f4f6); outline: none; }
+.snx-xlsx-menu-item:disabled { opacity: .45; cursor: default; }
+.snx-xlsx-menu-check { width: 14px; flex: none; text-align: center; color: var(--snx-accent); }
+.snx-xlsx-menu-label { flex: 1; white-space: nowrap; }
+.snx-xlsx-menu-key { color: var(--snx-muted); font-size: 11px; white-space: nowrap; }
+.snx-xlsx-menu-sep { height: 1px; background: var(--snx-border); margin: 4px 0; }
+.snx-xlsx-palette { display: grid; grid-template-columns: repeat(10, 18px); gap: 3px; padding: 6px 10px; }
+.snx-xlsx-swatch { width: 18px; height: 18px; border: 1px solid rgba(0,0,0,.15); border-radius: 2px; padding: 0; cursor: pointer; }
+.snx-xlsx-swatch:hover { outline: 2px solid var(--snx-accent); outline-offset: 1px; }
+.snx-xlsx-menu > .snx-xlsx-btn { margin: 4px 10px; }
+
+/* Toolbar additions */
+.snx-xlsx-tbtext { font: 600 14px Georgia, 'Times New Roman', serif; line-height: 1; }
+.snx-xlsx-tbtext sub { font-size: 9px; }
+.snx-xlsx-split { display: inline-flex; align-items: center; }
+.snx-tb-btn.snx-xlsx-ddonly { min-width: 14px; padding: 0 2px; }
+.snx-xlsx-ddbtn { gap: 2px; }
+.snx-xlsx-caret { font-size: 9px; color: var(--snx-muted); }
+.snx-xlsx-colorbar { position: absolute; left: 6px; right: 6px; bottom: 3px; height: 3px; border-radius: 1px; }
+.snx-xlsx .snx-tb-btn { position: relative; }
+
+/* Dialogs */
+.snx-xlsx-dialog { min-width: 300px; z-index: 70; }
+.snx-xlsx-dialog-title { display: flex; align-items: center; justify-content: space-between; font-weight: 600; margin-bottom: 10px; }
+.snx-xlsx-dialog-buttons { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+.snx-xlsx-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--snx-muted); flex: 1; }
+.snx-xlsx-field.row { flex-direction: row; align-items: center; justify-content: space-between; padding: 4px 14px; }
+.snx-xlsx-input { height: 28px; box-sizing: border-box; border: 1px solid var(--snx-border); border-radius: 4px; padding: 0 8px; font: 13px var(--snx-font); color: var(--snx-text); background: var(--snx-surface); outline: none; min-width: 0; }
+.snx-xlsx-input:focus { border-color: var(--snx-accent); box-shadow: 0 0 0 2px var(--snx-accent-soft); }
+.snx-xlsx-btn { height: 28px; padding: 0 12px; border: 1px solid var(--snx-border); border-radius: 4px; background: var(--snx-surface); color: var(--snx-text); font: 13px var(--snx-font); cursor: pointer; white-space: nowrap; }
+.snx-xlsx-btn:hover:not(:disabled) { background: var(--snx-bg); }
+.snx-xlsx-btn.primary { background: var(--snx-accent); border-color: var(--snx-accent); color: #fff; }
+.snx-xlsx-btn.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--snx-accent); }
+.snx-xlsx-btn:disabled { opacity: .5; cursor: default; }
+.snx-xlsx-close { border: 0; background: transparent; font-size: 18px; line-height: 1; cursor: pointer; color: var(--snx-muted); }
+
+/* Find & replace */
+.snx-xlsx-find { width: 460px; max-width: calc(100% - 32px); z-index: 65; }
+.snx-xlsx-find-row { display: flex; align-items: flex-end; gap: 6px; margin-bottom: 8px; }
+.snx-xlsx-find-row.opts { align-items: center; flex-wrap: wrap; gap: 12px; font-size: 12px; margin-bottom: 0; }
+.snx-xlsx-find-status { margin-left: auto; color: var(--snx-muted); }
+
+/* AutoFilter */
+.snx-xlsx-filterbtn { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 0; border: 1px solid #b7bcc3; border-radius: 3px; background: #fff; color: #444; font-size: 10px; line-height: 1; cursor: pointer; }
+.snx-xlsx-filterbtn:hover { background: var(--snx-bg); }
+.snx-xlsx-filterbtn.active { color: var(--snx-accent); border-color: var(--snx-accent); }
+.snx-xlsx-filter { width: 260px; padding: 8px; }
+.snx-xlsx-filter > .snx-xlsx-input { width: 100%; margin: 6px 0; }
+.snx-xlsx-filter-sorts { display: flex; gap: 6px; }
+.snx-xlsx-filter-sorts .snx-xlsx-btn { flex: 1; }
+.snx-xlsx-filter-list { max-height: 200px; overflow: auto; border: 1px solid var(--snx-border); border-radius: 4px; padding: 4px; }
+.snx-xlsx-filter-item { display: flex; align-items: center; gap: 4px; padding: 2px 2px; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.snx-xlsx-filter-count { margin-left: auto; color: var(--snx-muted); font-size: 11px; padding-left: 8px; }
+.snx-xlsx-filter-more { font-size: 11px; color: var(--snx-muted); padding: 4px; }
+.snx-xlsx-filter-cond { display: flex; gap: 6px; margin-top: 8px; }
+.snx-xlsx-filter-cond select { flex: 1; min-width: 0; }
+.snx-xlsx-filter-cond input { width: 90px; }
+
+/* Sheet tabs */
+.snx-xlsx-tabadd { width: 30px; border: 0; border-right: 1px solid var(--snx-border); background: transparent; font: 18px var(--snx-font); color: var(--snx-muted); cursor: pointer; }
+.snx-xlsx-tabadd:hover { background: var(--snx-surface); color: var(--snx-text); }
+.snx-xlsx-tab.dragging { opacity: .5; }
+.snx-xlsx-tab.drop-before { box-shadow: inset 3px 0 0 var(--snx-accent); }
+.snx-xlsx-tabinput { position: absolute; z-index: 60; box-sizing: border-box; border: 2px solid var(--snx-accent); padding: 0 8px; font: 13px var(--snx-font); outline: none; }
+.snx-xlsx-dialog-text { margin: 4px 0 12px; max-width: 360px; line-height: 1.4; }

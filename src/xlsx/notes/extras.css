@@ -1,0 +1,30 @@
+/* XLSX extras: drawings overlay, hover cards, comment dialog, data-validation arrow, CF dialog. */
+.snx-xlsx-drawings { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.snx-xlsx-drawing { position: absolute; left: 0; top: 0; box-sizing: border-box; will-change: transform; }
+.snx-xlsx-drawing > img, .snx-xlsx-drawing > canvas { display: block; width: 100%; height: 100%; }
+.snx-xlsx-drawing > img { object-fit: fill; }
+
+.snx-xlsx-tip { position: absolute; z-index: 8; max-width: 280px; padding: 6px 8px; border-radius: 3px; font: 12px var(--snx-font); color: #222; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.18); white-space: pre-wrap; overflow-wrap: anywhere; }
+.snx-xlsx-note { background: #ffffe1; border: 1px solid #c9c38a; }
+.snx-xlsx-note-author { font-weight: 600; margin-bottom: 2px; }
+.snx-xlsx-linktip { background: var(--snx-surface, #fff); border: 1px solid var(--snx-border, #d1d5db); }
+.snx-xlsx-link-target { color: var(--snx-accent, #1a73e8); }
+.snx-xlsx-link-hint { color: var(--snx-muted); font-size: 11px; margin-top: 2px; }
+.snx-xlsx-note-input { width: 100%; height: auto; min-height: 96px; padding: 6px 8px; resize: vertical; font: 13px var(--snx-font); }
+
+.snx-xlsx-dvbtn { position: absolute; z-index: 4; display: flex; align-items: center; justify-content: center; padding: 0; border: 1px solid #b7bcc3; border-radius: 2px; background: #f3f4f6; color: #444; font-size: 11px; line-height: 1; cursor: pointer; }
+.snx-xlsx-dvbtn:hover { background: #e5e7eb; }
+
+.snx-xlsx-cf { width: 440px; max-width: calc(100% - 32px); }
+.snx-xlsx-cf .snx-xlsx-field { margin-bottom: 8px; }
+.snx-xlsx-cf-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.snx-xlsx-cf-row > input { flex: 1; }
+.snx-xlsx-cf-error { color: #d93025; font-size: 12px; min-height: 14px; }
+.snx-xlsx-cf-head { font-size: 12px; font-weight: 600; color: var(--snx-muted); margin: 6px 0 4px; }
+.snx-xlsx-cf-list { max-height: 160px; overflow: auto; border: 1px solid var(--snx-border); border-radius: 4px; }
+.snx-xlsx-cf-item { display: flex; align-items: center; gap: 8px; padding: 3px 8px; font-size: 12px; border-bottom: 1px solid var(--snx-border); }
+.snx-xlsx-cf-item:last-child { border-bottom: 0; }
+.snx-xlsx-cf-desc { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snx-xlsx-cf-range { color: var(--snx-muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.snx-xlsx-cf-empty { padding: 6px 8px; font-size: 12px; color: var(--snx-muted); }
+.snx-xlsx-cf .snx-xlsx-dialog-buttons { flex-wrap: wrap; }
