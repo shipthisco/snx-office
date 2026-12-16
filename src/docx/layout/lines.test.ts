@@ -60,7 +60,11 @@ describe('line breaking', () => {
         { type: 'text', props: {}, text: 'fghijklmn' },
       ],
     };
-    expect(layout(p).lines.map((l) => l.end)).toEqual([84, 93]);
+    const lines = layout(p).lines;
+    expect(lines.map((l) => l.end)).toEqual([84, 93]);
+    // The hyphen shows where the line wraps at it, and nowhere else.
+    expect(lines[0].frags.map((f) => f.text).join('')).toMatch(/abcde-$/);
+    expect(layout({ ...p, inlines: p.inlines.slice(1) }).lines[0].frags.map((f) => f.text).join('')).toBe('\u00ADfghijklmn');
   });
 
   it('aligns center and right, and justifies all but the last line', () => {

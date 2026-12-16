@@ -289,6 +289,8 @@ function finishLine(
     cur = isText ? f : null;
     curLevel = level;
   }
+  // ponytail: a hyphen shown at a wrap takes no room in the line, so it can sit in the margin
+  if (!last && !brk && cur && cur.text.endsWith('\u00AD')) cur.text = cur.text.slice(0, -1) + '-';
 
   // Vertical metrics.
   let asc = 0;

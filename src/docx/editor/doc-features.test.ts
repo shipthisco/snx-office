@@ -227,6 +227,19 @@ describe('tracked writes at a quote', () => {
     ed.destroy();
   });
 
+  it('rejects a tracked formatting change on a hyphen element along with the text around it', async () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    pkg.setText('word/document.xml', pkg.text('word/document.xml')!.replace('<w:t xml:space="preserve"> today.</w:t>', '<w:t xml:space="preserve"> to</w:t><w:noBreakHyphen/><w:t>day.</w:t>'));
+    const ed = await loaded(pkg.write());
+    expect(countRevisions(ed.doc!)).toBe(5);
+    ed.review.resolveAll('reject');
+    expect(countRevisions(ed.doc!)).toBe(0);
+    const xml = readDocx(await ed.save()).pkg.text('word/document.xml')!;
+    expect(xml).toContain('<w:r><w:noBreakHyphen/></w:r>');
+    expect(xml).not.toContain('w:rPrChange');
+    ed.destroy();
+  });
+
   it('inserts after a quote, reports a quote that is gone, and refuses in view mode', async () => {
     const ed = await loaded(reviewDocx());
     const p = find(ed, 'Payment within');
