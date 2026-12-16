@@ -131,7 +131,7 @@ function inlineXml(ctx: WriteCtx, i: Inline, deleted: boolean): string {
     }
     case 'raw': {
       // Word reads a field code as w:delInstrText inside a deletion and as w:instrText outside one, never the other.
-      const xml = i.fld === 'instr' ? i.xml.replace(/w:(?:delI|i)nstrText/g, deleted ? 'w:delInstrText' : 'w:instrText') : i.xml;
+      const xml = i.fld === 'instr' ? i.xml.replace(/(<\/?(?:[\w.-]+:)?)(?:delI|i)nstrText/g, deleted ? '$1delInstrText' : '$1instrText') : i.xml;
       return i.inRun ? run(runPropsXml(i.props), xml) : xml;
     }
   }

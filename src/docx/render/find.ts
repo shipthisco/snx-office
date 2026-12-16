@@ -45,9 +45,8 @@ export function findInDocument(doc: DocxDocument, query: string, opts: FindOptio
 
 /** Where `quote` reads in the body; `paragraph` (1-based) picks among repeats: first match at or after it, else the first. */
 export function findQuote(doc: DocxDocument, quote: string, paragraph = 1): FindMatch | null {
-  // ponytail: folds per character, so a letter stored as base + combining mark misses its composed form
   const fold = (s: string): string =>
-    s.normalize('NFKC').toLowerCase().replace(/[\s\p{Mn}\p{Cf}\p{Lm}]/gu, '').replace(/\p{Pd}/gu, '-').replace(/[\p{Pi}\p{Pf}']/gu, '"');
+    s.normalize('NFKD').toLowerCase().replace(/[\s\p{Mn}\p{Cf}\p{Lm}]/gu, '').replace(/\p{Pd}/gu, '-').replace(/[\p{Pi}\p{Pf}']/gu, '"');
   const want = fold(quote);
   if (!want) return null;
   let first: FindMatch | null = null;
@@ -58,6 +57,7 @@ export function findQuote(doc: DocxDocument, quote: string, paragraph = 1): Find
     let text = '';
     const starts: number[] = [];
     const ends: number[] = [];
+    const fields: number[][] = [];
     let off = 0;
     const read = (list: Inline[], inField: boolean): void => {
       for (const i of list) {
@@ -65,7 +65,11 @@ export function findQuote(doc: DocxDocument, quote: string, paragraph = 1): Find
           read(i.children, inField);
           continue;
         }
-        if (i.type === 'field') read(i.result, true);
+        if (i.type === 'field') {
+          const a = text.length;
+          read(i.result, true);
+          if (!inField) fields.push([a, text.length]);
+        }
         if (i.type === 'text' && !i.props.vanish && !i.props.webHidden) {
           let at = off;
           for (const ch of i.text) {
@@ -84,7 +88,9 @@ export function findQuote(doc: DocxDocument, quote: string, paragraph = 1): Find
       }
     };
     read(p.inlines, false);
-    const k = text.indexOf(want);
+    let k = text.indexOf(want);
+    // A quote that stops inside a field result is passed over: the write would take the rest of the field with it.
+    while (k >= 0 && fields.some(([a, b]) => (a < k && k < b) || (a < k + want.length && k + want.length < b))) k = text.indexOf(want, k + 1);
     if (k < 0) continue;
     const m = { para: p.id, from: starts[k], to: ends[k + want.length - 1] };
     if (n >= paragraph) return m;

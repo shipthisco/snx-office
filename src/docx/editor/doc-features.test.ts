@@ -128,6 +128,9 @@ describe('tracked writes at a quote', () => {
     ed.setDocument(docWith([para('The “Carrier’s” non‑binding offer – 30 days')]));
     const q = findQuote(ed.doc!, `"carrier's" non-binding offer - 30`)!;
     expect(paragraphText(bodyParas(ed)[0]).slice(q.from, q.to)).toBe('“Carrier’s” non‑binding offer – 30');
+    // A letter stored as base + combining mark and its composed form find each other.
+    ed.setDocument(docWith([para('Cafe\u0301 tariff, café duty')]));
+    expect(findQuote(ed.doc!, 'café tariff, cafe\u0301 duty')).toEqual({ para: bodyParas(ed)[0].id, from: 0, to: 23 });
     ed.destroy();
   });
 
@@ -193,6 +196,22 @@ describe('tracked writes at a quote', () => {
     const kept = readDocx(await ed.save()).pkg.text('word/document.xml')!;
     expect(kept).toContain('<w:instrText xml:space="preserve"> REF days \\h </w:instrText>');
     expect(kept).not.toContain('w:delInstrText');
+    ed.destroy();
+  });
+
+  it('passes over a quote that stops inside a field, and strikes a field code under any prefix without touching its text', async () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    const field =
+      '<w:r><w:t xml:space="preserve">Payment within </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><x:instrText xml:space="preserve"> REF w:instrText \\h </x:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>30 days</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
+    const xml = pkg.text('word/document.xml')!.replace('<w:r><w:t>Payment within 30 days</w:t></w:r>', field);
+    pkg.setText('word/document.xml', xml.replace('<w:document ', '<w:document xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '));
+    const ed = await loaded(pkg.write());
+    expect(ed.suggest({ quote: 'within 30', text: 'within 45', author: 'Shipthis' })).toBe('not_found');
+    expect(ed.suggest({ quote: 'within 30 days', text: 'within 45 days', author: 'Shipthis' })).toBe('replaced');
+    expect(readDocx(await ed.save()).pkg.text('word/document.xml')!).toContain('<x:delInstrText xml:space="preserve"> REF w:instrText \\h </x:delInstrText>');
+    ed.review.resolveAll('reject');
+    expect(readDocx(await ed.save()).pkg.text('word/document.xml')!).toContain('<x:instrText xml:space="preserve"> REF w:instrText \\h </x:instrText>');
     ed.destroy();
   });
 
