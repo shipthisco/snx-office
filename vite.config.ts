@@ -40,6 +40,21 @@ function opaqueAssetUrls(): Plugin {
   };
 }
 
+function dropWorkerSourceMaps(): Plugin {
+  return {
+    name: 'snx-drop-worker-source-maps',
+    generateBundle(_options, bundle) {
+      for (const [name, file] of Object.entries(bundle)) {
+        if (name.endsWith('.map')) delete bundle[name];
+        else if (file.type === 'chunk') {
+          file.code = file.code.replace(/\n?\/\/# sourceMappingURL=\S+\s*$/, '\n');
+          file.map = null;
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig(({ command }) => ({
   root: '.',
   // The library resolves its runtime assets (pdf.js workers, cmaps, fonts, wasm, save worker) relative
@@ -70,7 +85,8 @@ export default defineConfig(({ command }) => ({
   },
   worker: {
     format: 'es',
-    plugins: () => [opaqueAssetUrls()],
+    // No source map for the save worker: hosts copy assets/ wholesale into their deploys and users never need it.
+    plugins: () => [opaqueAssetUrls(), dropWorkerSourceMaps()],
     // Fixed name so hosts that relocate assets (setAssetBaseUrl) can find it.
     rollupOptions: { output: { entryFileNames: 'assets/pdf-save-worker.js', chunkFileNames: 'assets/pdf-save-worker-[name]-[hash].js' } },
   },
