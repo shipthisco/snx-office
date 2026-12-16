@@ -212,6 +212,15 @@ describe('tracked writes at a quote', () => {
     expect(countRevisions(ed.doc!)).toBe(4);
     ed.destroy();
   });
+
+  it('counts the ids already in the file whatever prefix, quote mark or spacing they are written with', () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    expect(readDocx(pkg.write()).maxRevisionId).toBe(12);
+    const xml = pkg.text('word/document.xml')!;
+    pkg.setText('word/document.xml', xml.replace(/(<\/?)w:|xmlns:w=/g, (m, lt) => (lt ? lt + 'x:' : 'xmlns:x=')).replace(/ w:(\w+)="([^"]*)"/g, "\n\tx:$1 = '$2'"));
+    expect(readDocx(pkg.write()).maxRevisionId).toBe(12);
+    expect(readDocx(writeDocx(docWith([para('No ids here')]))).maxRevisionId).toBe(0);
+  });
 });
 
 describe('footnotes, TOC fields', () => {
