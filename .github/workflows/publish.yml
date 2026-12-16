@@ -1,5 +1,5 @@
 name: Publish package
-# Publishes @shipthisco/snx-office to GitHub Packages (private npm registry) when a v* tag is pushed.
+# Publishes @shipthisco/snx-office to GitHub Packages and npmjs.com when a v* tag is pushed.
 on:
   push:
     tags: ['v*']
@@ -7,15 +7,20 @@ on:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: ['https://npm.pkg.github.com', 'https://registry.npmjs.org']
     permissions:
       contents: read
       packages: write
+      id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-          registry-url: https://npm.pkg.github.com
+          node-version: 24
+          registry-url: ${{ matrix.registry }}
           scope: '@shipthisco'
           cache: npm
       - run: npm ci
@@ -30,6 +35,10 @@ jobs:
       - name: Tag matches package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
-      - run: npm publish
+      - if: matrix.registry == 'https://npm.pkg.github.com'
+        run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # npmjs.com signs in by OIDC trusted publishing (needs npm 11.5.1+), so it takes no token
+      - if: matrix.registry == 'https://registry.npmjs.org'
+        run: npm publish

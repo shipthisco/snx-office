@@ -1,6 +1,6 @@
 {
   "name": "@shipthisco/snx-office",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "description": "Shipthis in-house DOCX, XLSX and PDF viewer/editor as framework-agnostic web components",
   "main": "./dist/snx-office.js",
@@ -49,14 +49,13 @@
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shipthisco/snx-office.git"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com",
-    "access": "restricted"
+    "access": "public"
   },
   "engines": {
     "node": ">=20"
