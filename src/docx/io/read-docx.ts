@@ -100,8 +100,10 @@ export function readPackage(pkg: OpcPackage): DocxDocument {
     listVersion: 0,
     dirtyParts: new Set(),
     maxDocPrId: ctx.maxDocPr,
+    maxRevisionId: 0,
     index: emptyIndex(),
   };
+  for (const m of src.matchAll(/ w:id="(\d+)"/g)) doc.maxRevisionId = Math.max(doc.maxRevisionId, Number(m[1]));
   const comments = readComments(pkg, mainPart, docRels, ctx);
   if (comments?.length) doc.comments = comments;
   const footnotes = readNotes(pkg, mainPart, docRels, ctx, 'footnotes');

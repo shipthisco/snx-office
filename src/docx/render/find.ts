@@ -1,6 +1,6 @@
 /** Find in the document body (including table cells) and overlay rectangles for the matches on a page. */
-import type { DocxDocument, Paragraph } from '../model';
-import { paragraphText, paragraphs } from '../model';
+import type { DocxDocument, Inline, Paragraph } from '../model';
+import { inlineLength, paragraphText, paragraphs } from '../model';
 import { xForOffset, type LayoutEngine, type PageLayout } from '../layout';
 import type { OverlayRect } from './view';
 
@@ -41,6 +41,56 @@ export function findInDocument(doc: DocxDocument, query: string, opts: FindOptio
   };
   for (const p of paragraphs(doc.body.blocks)) visit(p);
   return out;
+}
+
+/** Where `quote` reads in the body; `paragraph` (1-based) picks among repeats: first match at or after it, else the first. */
+export function findQuote(doc: DocxDocument, quote: string, paragraph = 1): FindMatch | null {
+  // ponytail: folds per character, so a letter stored as base + combining mark misses its composed form
+  const fold = (s: string): string =>
+    s.normalize('NFKC').toLowerCase().replace(/[\s\p{Mn}\p{Cf}\p{Lm}]/gu, '').replace(/\p{Pd}/gu, '-').replace(/[\p{Pi}\p{Pf}']/gu, '"');
+  const want = fold(quote);
+  if (!want) return null;
+  let first: FindMatch | null = null;
+  let n = 0;
+  for (const p of paragraphs(doc.body.blocks)) {
+    n++;
+    if (first && n < paragraph) continue;
+    let text = '';
+    const starts: number[] = [];
+    const ends: number[] = [];
+    let off = 0;
+    const read = (list: Inline[], inField: boolean): void => {
+      for (const i of list) {
+        if (i.type === 'hyperlink' || (i.type === 'wrap' && i.tag !== 'w:del' && i.tag !== 'w:moveFrom')) {
+          read(i.children, inField);
+          continue;
+        }
+        if (i.type === 'field') read(i.result, true);
+        if (i.type === 'text' && !i.props.vanish && !i.props.webHidden) {
+          let at = off;
+          for (const ch of i.text) {
+            const folded = fold(ch);
+            text += folded;
+            // A field result maps to the field's one position, so a match in it covers the whole field.
+            const from = inField ? off : at;
+            at += ch.length;
+            for (let k = 0; k < folded.length; k++) {
+              starts.push(from);
+              ends.push(inField ? off + 1 : at);
+            }
+          }
+        }
+        if (!inField) off += inlineLength(i);
+      }
+    };
+    read(p.inlines, false);
+    const k = text.indexOf(want);
+    if (k < 0) continue;
+    const m = { para: p.id, from: starts[k], to: ends[k + want.length - 1] };
+    if (n >= paragraph) return m;
+    first ??= m;
+  }
+  return first;
 }
 
 /** Find state: matches grouped by paragraph for fast per-page overlay painting, plus a current match. */

@@ -35,7 +35,7 @@ one web component (`<snx-office>`) plus a small JS API. Files never leave the br
   - Tables: insert, rows/cols, merge/split, column resize.
   - Images, links, page breaks, clipboard (plain/HTML/internal), find & replace, format painter, undo/redo.
   - Ruler with draggable indents, page setup dialog, header/footer editing, navigation pane, word count.
-- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all.
+- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all. A host can write a tracked replacement or insertion at a quoted passage: `(editor as DocxEditor).suggest({ quote, text, mode, paragraph, author })`, and select one with `showQuote(quote, paragraph)`.
 - **Output:** save DOCX (unknown XML preserved, untouched parts byte-identical), export PDF (offline, via pdf-lib, with real selectable text and vector borders), HTML and TXT, print (mixed portrait/landscape sections keep their paper size).
 
 ### PDF

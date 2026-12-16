@@ -8,7 +8,8 @@
  * - commentRanges: where each comment's range starts and ends, from the comment markers kept as raw inlines.
  */
 import type { Block, DocxDocument, Inline, ParaProps, Paragraph, Pos, RawChild, RunProps } from '../model';
-import { Tx, getParagraph, locate, paragraphs, type EditResult, type Patch } from '../model';
+import { Tx, getParagraph, inlineLength, locate, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
+import { escapeXml } from '../../core/xml';
 import { scanXml, type XEl } from '../io/xml-scan';
 import { readParaProps, readRunProps } from '../io/read-props';
 
@@ -163,6 +164,57 @@ export function resolveAllRevisions(doc: DocxDocument, mode: Mode): EditResult {
     caret = { para: getParagraph(doc, id).id, offset: 0 };
   }
   return tx.done(caret);
+}
+
+/** Replace [from, to) with `text` as tracked changes by `author`; from === to only inserts. */
+export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string): EditResult {
+  const p = getParagraph(doc, para);
+  const stamp = ` w:author="${escapeXml(author)}" w:date="${new Date().toISOString().slice(0, 19)}Z"`;
+  const props = withoutExtra(propsAt(p.inlines, Math.min(from + 1, to)), 'w:rPrChange');
+  const strike = (list: Inline[]): Inline[] => {
+    const out: Inline[] = [];
+    let group: Inline[] | null = null;
+    for (const i of list) {
+      if (i.type === 'hyperlink' || (i.type === 'wrap' && !DEL.has(i.tag))) {
+        out.push({ ...i, children: strike(i.children) });
+        group = null;
+      } else if (i.type === 'wrap' || i.type === 'bookmarkStart' || i.type === 'bookmarkEnd' || (i.type === 'raw' && !i.inRun)) {
+        out.push(i);
+        group = null;
+      } else {
+        if (!group) {
+          group = [];
+          out.push({ type: 'wrap', tag: 'w:del', before: `<w:del w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:del>', children: group });
+        }
+        group.push(i);
+      }
+    }
+    return out;
+  };
+  const rewrite = (list: Inline[], a: number, b: number): Inline[] => {
+    // A hyperlink or content control holding the whole range is edited inside, not split in two.
+    let pos = 0;
+    for (let k = 0; k < list.length; k++) {
+      const it = list[k];
+      const end = pos + inlineLength(it);
+      const holds = a < b ? pos <= a && b <= end : pos < a && a < end;
+      if (holds && (it.type === 'hyperlink' || (it.type === 'wrap' && !INS.has(it.tag) && !DEL.has(it.tag)))) {
+        const copy = list.slice();
+        copy[k] = { ...it, children: rewrite(it.children, a - pos, b - pos) };
+        return copy;
+      }
+      pos = end;
+    }
+    const [head, rest] = splitInlines(list, a);
+    const [mid, tail] = splitInlines(rest, b - a);
+    // An earlier insertion in the range keeps its w:ins around the new w:del, as Word writes it.
+    const out = [...head, ...strike(mid)];
+    if (text) out.push({ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:ins>', children: [{ type: 'text', props, text }] });
+    return [...out, ...tail];
+  };
+  const tx = new Tx(doc);
+  tx.apply({ op: 'setInlines', para, inlines: rewrite(p.inlines, from, to) });
+  return tx.done({ para, offset: to + text.length });
 }
 
 // ---------------------------------------------------------------- comments
