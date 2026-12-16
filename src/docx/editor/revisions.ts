@@ -67,7 +67,7 @@ function transform(list: Inline[], mode: Mode): Inline[] | null {
       } else out.push(i);
       continue;
     }
-    if ((i.type === 'text' || i.type === 'tab' || i.type === 'break' || i.type === 'image') && changeChild(i.props.extras, 'w:rPrChange')) {
+    if ((i.type === 'text' || i.type === 'tab' || i.type === 'break' || i.type === 'image' || i.type === 'raw') && i.props && changeChild(i.props.extras, 'w:rPrChange')) {
       changed = true;
       out.push({ ...i, props: runProps(i.props, mode) });
       continue;
@@ -81,7 +81,7 @@ function countIn(list: Inline[]): number {
   let n = 0;
   for (const i of list) {
     if (i.type === 'wrap' && (INS.has(i.tag) || DEL.has(i.tag))) n++;
-    else if ((i.type === 'text' || i.type === 'tab' || i.type === 'break' || i.type === 'image') && changeChild(i.props.extras, 'w:rPrChange')) n++;
+    else if ((i.type === 'text' || i.type === 'tab' || i.type === 'break' || i.type === 'image' || i.type === 'raw') && i.props && changeChild(i.props.extras, 'w:rPrChange')) n++;
     if (i.type === 'hyperlink' || i.type === 'wrap') n += countIn(i.children);
   }
   return n;

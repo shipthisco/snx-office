@@ -283,12 +283,14 @@ function pushText(text: string, run: ResolvedRun, env: TokenEnv, out: Token[], s
       cjk = true;
     } else {
       // A word piece ends after a hyphen/dash/slash, before a space or CJK character.
-      while (j < n) {
+      // The last character is checked too: the text that follows may be another run's.
+      for (;;) {
         const prev = text.charCodeAt(j - 1);
         if (prev === 45 || prev === 0x2010 || prev === 0x2013 || prev === 0x2014 || prev === 0xad || prev === 47) {
           breakAfterPiece = true;
           break;
         }
+        if (j === n) break;
         const d = text.charCodeAt(j);
         if (d === 32 || cjkAt(text, j)) break;
         j++;

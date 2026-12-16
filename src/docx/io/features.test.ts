@@ -4,6 +4,7 @@ import { parseXml } from '../../core/xml';
 import { createEmptyDocument } from './empty';
 import { readDocx } from './read-docx';
 import { writeDocx } from './write-docx';
+import { docToHtml } from './html-export';
 import { pythonDocxOpens } from './test-util';
 import { paragraphText, plainText } from '../model/inlines';
 import { sections, paragraphs } from '../model/document';
@@ -137,5 +138,24 @@ describe('OOXML features', () => {
     expect(xml).toContain(`xmlns:w="${W}"`);
     const re = readDocx(bytes);
     expect(paragraphText(re.body.blocks[0] as Paragraph)).toBe('Prefixed!');
+  });
+
+  it('keeps a non-breaking and a soft hyphen as Word wrote them when the paragraph is edited', () => {
+    const body = '<w:p><w:r><w:t>Non</w:t><w:noBreakHyphen/><w:t xml:space="preserve">Performance and co</w:t><w:softHyphen/><w:t>operate</w:t></w:r></w:p>' + SECT;
+    const doc = readDocx(docWithBody(body));
+    const p = doc.body.blocks[0] as Paragraph;
+    expect(paragraphText(p)).toBe('Non\u2011Performance and co\u00ADoperate');
+    insertText(doc, { para: p.id, offset: paragraphText(p).length }, '!');
+    const bytes = writeDocx(doc);
+    const xml = OpcPackage.read(bytes).text('word/document.xml')!;
+    expect(xml).toMatch(/Non<\/w:t><\/w:r><w:r><w:noBreakHyphen\/><\/w:r><w:r><w:t[^>]*>Performance and co<\/w:t><\/w:r><w:r><w:softHyphen\/><\/w:r><w:r><w:t>operate!</);
+    expect(paragraphText(readDocx(bytes).body.blocks[0] as Paragraph)).toBe('Non\u2011Performance and co\u00ADoperate!');
+  });
+
+  it('exports a hyphen element to HTML with its run formatting, and not at all from a hidden run', () => {
+    const body = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Non</w:t><w:noBreakHyphen/><w:t>Performance</w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:softHyphen/></w:r></w:p>' + SECT;
+    const html = docToHtml(readDocx(docWithBody(body)));
+    expect(html).toMatch(/<span style="[^"]*font-weight:bold[^"]*">\u2011<\/span>/);
+    expect(html).not.toContain('\u00AD');
   });
 });
