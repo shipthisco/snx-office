@@ -122,3 +122,6 @@
 .snx-docx-balloon-reply { margin-top: 6px; padding-top: 5px; border-top: 1px solid #f0d675; white-space: pre-wrap; }
 .snx-docx-cmt-range { position: absolute; background: rgba(250, 204, 21, 0.28); border-bottom: 2px solid rgba(217, 160, 6, 0.8); }
 .snx-docx-cmt-range.active { background: rgba(250, 204, 21, 0.5); }
+.snx-docx-mark { position: absolute; border-radius: 2px; background: color-mix(in srgb, var(--snx-mark) 26%, transparent); }
+.snx-docx-mark.active { background: color-mix(in srgb, var(--snx-mark) 45%, transparent); border-bottom: 2px solid var(--snx-mark); }
+.snx-docx-mark.dim { opacity: 0.45; }

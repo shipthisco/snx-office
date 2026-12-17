@@ -13,6 +13,8 @@ export interface OverlayRect {
   w: number;
   h: number;
   cls: string;
+  /** Sets --snx-mark on the rectangle, for a class that paints in the caller's colour. */
+  color?: string;
 }
 
 /** Produces overlay rectangles (page coordinates) for a page. */
@@ -332,6 +334,7 @@ export class DocView {
         const el = d.createElement('div');
         el.className = o.cls;
         el.style.cssText = `left:${o.x}px;top:${o.y}px;width:${o.w}px;height:${o.h}px;`;
+        if (o.color) el.style.setProperty('--snx-mark', o.color);
         frag.append(el);
       }
     }

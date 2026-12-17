@@ -1,6 +1,6 @@
 /**
- * Review UI: comment balloons in a margin right of the pages (with the commented text highlighted), and
- * accept / reject all tracked changes.
+ * Review UI: comment balloons in a margin right of the pages (with the commented text highlighted), a host's
+ * marks over quoted passages, and accept / reject all tracked changes.
  *
  * Cost model: comment ranges are recomputed (O(document)) only after edits pause; balloons are built only for the
  * pages near the viewport, by scanning those pages' lines (O(lines on screen)), once per view update.
@@ -8,7 +8,9 @@
 import type { DocComment, Pos } from '../model';
 import type { PageLayout } from '../layout';
 import type { OverlayRect } from '../render/view';
+import { isCollapsed } from './commands';
 import type { DocxEditor } from './editor';
+import { findQuote } from '../render/find';
 import { pageSelection, selInfo, type SelInfo } from './overlay';
 import { commentRanges, countRevisions, resolveAllRevisions, type CommentRange } from './revisions';
 
@@ -28,6 +30,10 @@ export class ReviewController {
   /** First paragraph id of each comment range → anchors starting there. */
   private byPara = new Map<string, Anchor[]>();
   private active: string | null = null;
+  private marks: { id: string; quote: string; paragraph?: number; color: string; info: SelInfo | null }[] = [];
+  private activeMark: string | null = null;
+  /** Called with a mark's id when a click lands in it. */
+  onMarkClick: ((id: string) => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private key = '';
   private offView: (() => void) | null = null;
@@ -49,7 +55,16 @@ export class ReviewController {
     view.layer.append(this.layer);
     this.offView = view.addViewListener(() => this.paint());
     this.offOverlay = view.addOverlay((p) => this.overlay(p));
+    view.scroll.addEventListener('click', () => {
+      const s = this.ed.sel;
+      if (!s || !isCollapsed(s)) return;
+      const at = s.focus;
+      const hit = this.marks.find((mark) => mark.info?.from.para === at.para && mark.info.from.offset <= at.offset && at.offset < mark.info.to.offset);
+      if (hit) this.onMarkClick?.(hit.id);
+    });
     this.active = null;
+    this.marks = [];
+    this.activeMark = null;
     this.refresh();
   }
 
@@ -79,7 +94,7 @@ export class ReviewController {
   }
 
   private scheduleRefresh(): void {
-    if (!this.hasComments()) return;
+    if (!this.hasComments() && !this.marks.length) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -87,7 +102,7 @@ export class ReviewController {
     }, 250);
   }
 
-  /** Recompute comment ranges from the model (O(document)). */
+  /** Recompute comment ranges and marks from the model (O(document)). */
   refresh(): void {
     const doc = this.ed.doc;
     this.anchors = [];
@@ -104,10 +119,32 @@ export class ReviewController {
         else this.byPara.set(range.from.para, [a]);
       }
     }
+    // ponytail: every mark is searched for again after an edit pause; re-find only edited paragraphs if slow.
+    if (doc) {
+      for (const mark of this.marks) {
+        const m = findQuote(doc, mark.quote, mark.paragraph);
+        mark.info = m && selInfo(doc, { anchor: { para: m.para, offset: m.from }, focus: { para: m.para, offset: m.to } });
+      }
+    }
     this.applyGutter();
     this.key = '';
     this.paint();
     this.ed.view?.refreshOverlays();
+  }
+
+  /** Highlight quotes where they read in the body (see findQuote), each in a CSS colour; nothing is written to the file. */
+  setMarks(marks: { id: string; quote: string; paragraph?: number; color: string }[]): void {
+    this.marks = marks.map((mark) => ({ ...mark, info: null }));
+    this.refresh();
+  }
+
+  /** Draw one mark stronger and the others fainter, and scroll to it; false when its quote is not in the body. */
+  showMark(id: string | null): boolean {
+    const info = this.marks.find((mark) => mark.id === id)?.info;
+    this.activeMark = info ? id : null;
+    this.ed.view?.refreshOverlays();
+    if (info) this.ed.reveal(info.from.para, info.from.offset);
+    return !!info;
   }
 
   private applyGutter(): void {
@@ -116,8 +153,15 @@ export class ReviewController {
   }
 
   private overlay(page: PageLayout): OverlayRect[] {
-    if (!this.show || !this.anchors.length) return [];
     const out: OverlayRect[] = [];
+    for (const mark of this.marks) {
+      for (const r of pageSelection(this.ed.engine!, mark.info, page)) {
+        r.cls = 'snx-docx-mark' + (mark.id === this.activeMark ? ' active' : this.activeMark ? ' dim' : '');
+        r.color = mark.color;
+        out.push(r);
+      }
+    }
+    if (!this.show) return out;
     for (const a of this.anchors) {
       if (a.c.parent) continue;
       for (const r of pageSelection(this.ed.engine!, a.info, page)) {

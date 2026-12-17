@@ -199,6 +199,40 @@ describe('tracked writes at a quote', () => {
     ed.destroy();
   });
 
+  it('marks quotes in a colour without writing to the file, and drops a mark whose quote is struck', async () => {
+    const ed = await loaded(reviewDocx());
+    const before = readDocx(await ed.save()).pkg.text('word/document.xml');
+    ed.review.setMarks([
+      { id: 'a', quote: 'payment within 30 days', color: 'red' },
+      { id: 'b', quote: 'carrier', color: 'blue' },
+      { id: 'c', quote: 'not in the file', color: 'green' },
+    ]);
+    const marks = (): HTMLElement[] => [...ed.host.querySelectorAll<HTMLElement>('.snx-docx-mark')];
+    expect(marks().map((el) => el.style.getPropertyValue('--snx-mark'))).toEqual(['red', 'blue']);
+    const caret = ed.sel!.focus;
+    expect(ed.review.showMark('a')).toBe(true);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark active', 'snx-docx-mark dim']);
+    expect(ed.sel!.focus).toEqual(caret);
+    // A click that puts the caret in a mark names it; a click elsewhere, or a dragged selection, does not.
+    const clicked: string[] = [];
+    ed.review.onMarkClick = (id) => clicked.push(id);
+    const p = find(ed, 'Payment within');
+    const at = paragraphText(p).indexOf('within');
+    for (const [from, to] of [[at, at], [0, at], [paragraphText(p).length, paragraphText(p).length]]) {
+      ed.setSelection({ para: p.id, offset: from }, { para: p.id, offset: to });
+      ed.view!.scroll.click();
+    }
+    expect(clicked).toEqual(['a']);
+    // A mark that is not in the file cannot be the strong one, so nothing is dimmed for it.
+    expect(ed.review.showMark('c')).toBe(false);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark', 'snx-docx-mark']);
+    expect(readDocx(await ed.save()).pkg.text('word/document.xml')).toBe(before);
+    ed.suggest({ quote: 'Payment within 30 days', text: 'Payment within 45 days', author: 'Shipthis' });
+    await new Promise((done) => setTimeout(done, 300));
+    expect(marks().map((el) => el.style.getPropertyValue('--snx-mark'))).toEqual(['blue']);
+    ed.destroy();
+  });
+
   it('passes over a quote that stops inside a field, and strikes a field code under any prefix without touching its text', async () => {
     const pkg = OpcPackage.read(reviewDocx());
     const field =
