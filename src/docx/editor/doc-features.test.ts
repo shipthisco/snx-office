@@ -523,6 +523,14 @@ describe('tracked typing inside a paragraph', () => {
     expect(paragraphText(p)).toContain('Payment within 30 days');
     expect(countRevisions(ed.doc!)).toBe(before);
     expect(await xml()).not.toContain('w:author="Shipthis"');
+    // An insertion from a file that quotes our name the other way is ours as well.
+    const other = find(ed, 'The carrier');
+    const theirs = other.inlines.find((i) => i.type === 'wrap' && i.tag === 'w:ins') as { before: string };
+    theirs.before = `<w:ins w:id="10" w:author='Shipthis' w:date="2026-11-01T09:00:00Z">`;
+    ed.setSelection({ para: other.id, offset: paragraphText(other).indexOf('quickly') + 7 });
+    A.backspace(ed, false);
+    expect(paragraphText(other)).toContain('quicklslowly');
+    expect(countRevisions(ed.doc!)).toBe(before);
     ed.destroy();
   });
 
@@ -575,21 +583,37 @@ describe('tracked typing inside a paragraph', () => {
     const { ed, p, at, xml } = await tracking();
     const before = countRevisions(ed.doc!);
     ed.findPanel.set('30 days', '45 days');
-    ed.findPanel.replaceAll();
-    ed.findPanel.replaceAll();
+    expect(ed.findPanel.replaceAll()).toBe(1);
+    expect(ed.findPanel.replaceAll()).toBe(0);
     expect(countRevisions(ed.doc!)).toBe(before + 2);
     expect(paragraphText(p)).toContain('within 30 days45 days');
     ed.setSelection({ para: p.id, offset: at('Payment') });
     ed.tools.insertPageNumber('cursor', false);
+    (p.inlines.find((i) => i.type === 'field') as { attrs?: string }).attrs = ' w:fldLock="true"';
     A.backspace(ed, false);
     const saved = await xml();
     expect(saved).not.toContain('w:fldSimple');
+    expect(saved).toContain('<w:fldChar w:fldCharType="begin" w:fldLock="true"/>');
     expect(saved).toContain('w:delInstrText');
     expect(pythonDocxOpens(await ed.save(), 'tracked-field.docx')).not.toBe('');
     ed.destroy();
   });
 
+  it('a paste that plain text cannot carry goes in whole, and the struck selection keeps its replacement', async () => {
+    const { ed, p, at } = await tracking();
+    const before = countRevisions(ed.doc!);
+    ed.setSelection({ para: p.id, offset: at('30') }, { para: p.id, offset: at('30') + 2 });
+    const number = { type: 'field', simple: true, instr: ' PAGE ', props: {}, result: [{ type: 'text', props: {}, text: '12' }] };
+    ed.input.pasteData({ json: JSON.stringify({ v: 1, blocks: [{ type: 'p', id: 'pasted', props: {}, inlines: [number], rev: 0 }] }) });
+    expect(p.inlines.some((i) => i.type === 'field')).toBe(true);
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    ed.destroy();
+  });
+
   it('with tracking off, typing and deleting are plain edits', async () => {
+    const tracked = await loaded(reviewDocx(), { track: true, author: 'Shipthis' });
+    editor().setDocument(tracked.doc!);
+    expect(tracked.doc!.trackAs).toBeUndefined();
     const ed = await loaded(reviewDocx());
     const p = find(ed, 'Payment within');
     const before = countRevisions(ed.doc!);

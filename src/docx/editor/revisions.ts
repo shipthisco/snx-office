@@ -10,7 +10,7 @@
 import type { Block, DocxDocument, Inline, ParaProps, Paragraph, Pos, RawChild, RunProps } from '../model';
 import { Tx, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
 import { escapeXml } from '../../core/xml';
-import { scanXml, type XEl } from '../io/xml-scan';
+import { decodeEntities, scanXml, type XEl } from '../io/xml-scan';
 import { readParaProps, readRunProps } from '../io/read-props';
 
 const INS = new Set(['w:ins', 'w:moveTo']);
@@ -173,15 +173,19 @@ export function resolveAllRevisions(doc: DocxDocument, mode: Mode): EditResult {
  */
 export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string, typed?: RunProps): EditResult {
   const p = getParagraph(doc, para);
-  const by = ` w:author="${escapeXml(author)}"`;
-  const stamp = `${by} w:date="${new Date().toISOString().slice(0, 19)}Z"`;
+  const stamp = ` w:author="${escapeXml(author)}" w:date="${new Date().toISOString().slice(0, 19)}Z"`;
+  // The name is read out of the tag, so either kind of quote and an entity for a character match.
+  const mine = (i: Inline): boolean => {
+    const name = i.type === 'wrap' ? /\sw:author=(?:"([^"]*)"|'([^']*)')/.exec(i.before) : null;
+    return !!name && decodeEntities(name[1] ?? name[2]) === author;
+  };
   const props = withoutExtra(typed ?? propsAt(p.inlines, Math.min(from + 1, to)), 'w:rPrChange');
   let changed = false;
   const strike = (list: Inline[]): Inline[] => {
     const out: Inline[] = [];
     let group: Inline[] | null = null;
     for (const i of list) {
-      if (i.type === 'wrap' && i.tag === 'w:ins' && i.before.includes(by)) {
+      if (i.type === 'wrap' && i.tag === 'w:ins' && mine(i)) {
         changed = true;
       } else if (i.type === 'hyperlink' || (i.type === 'wrap' && !DEL.has(i.tag))) {
         const children = strike(i.children);
@@ -230,7 +234,7 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
     // The author's changes of one kind that now touch become one change, as when Word tracks typing.
     for (const it of [...head, ...struck, ...ins, ...tail]) {
       const prev = out[out.length - 1];
-      if (it.type === 'wrap' && prev?.type === 'wrap' && prev.tag === it.tag && (it.tag === 'w:ins' || it.tag === 'w:del') && prev.before.includes(by) && it.before.includes(by)) {
+      if (it.type === 'wrap' && prev?.type === 'wrap' && prev.tag === it.tag && (it.tag === 'w:ins' || it.tag === 'w:del') && mine(prev) && mine(it)) {
         out[out.length - 1] = { ...prev, children: normalizeInlines([...prev.children, ...it.children]) };
       } else out.push(it);
     }

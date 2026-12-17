@@ -143,7 +143,8 @@ function fieldXml(ctx: WriteCtx, f: FieldInline, deleted: boolean): string {
     return `${open}>${inlinesXml(ctx, f.result, deleted)}</w:fldSimple>`;
   }
   const rPr = runPropsXml(f.props);
-  const begin = f.begin ? inlineXml(ctx, f.begin, deleted) : run(rPr, '<w:fldChar w:fldCharType="begin"/>');
+  // A simple field written in the long form keeps its lock and dirty flags on the first mark.
+  const begin = f.begin ? inlineXml(ctx, f.begin, deleted) : run(rPr, `<w:fldChar w:fldCharType="begin"${f.attrs ?? ''}/>`);
   const code = f.code
     ? inlinesXml(ctx, f.code, deleted)
     : run(rPr, `<${deleted ? 'w:delInstrText' : 'w:instrText'} xml:space="preserve"> ${escapeXml(f.instr)} </${deleted ? 'w:delInstrText' : 'w:instrText'}>`);

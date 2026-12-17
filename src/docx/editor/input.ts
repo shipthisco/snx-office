@@ -4,7 +4,7 @@
  * the textarea is cleared. During composition the textarea is made visible at the caret to show the provisional
  * text, and the result is inserted on compositionend.
  */
-import { getParagraph, insertBlocksAt, plainText, setParagraphProps } from '../model';
+import { getParagraph, inlinesLength, insertBlocksAt, plainText, setParagraphProps } from '../model';
 import * as A from './actions';
 import { isCollapsed, typeText as typeCmd, combine } from './commands';
 import { fragment, INTERNAL_MIME, parseClipboard, serialize } from './clipboard';
@@ -332,9 +332,10 @@ export class InputController {
     const blocks = parseClipboard(ed.doc, at, data, plain);
     if (!blocks.length) return void (cleared && ed.apply(cleared));
     const first = blocks[0];
-    // ponytail: a tracked paste of one paragraph goes in as typed text, without its own formatting.
-    if (ed.doc.trackAs && blocks.length === 1 && first.type === 'p') {
-      return void ed.apply(combine(cleared, typeCmd(ed.doc, { anchor: at, focus: at }, plainText(first.inlines))), { label: 'Paste' });
+    // ponytail: a tracked paste of one paragraph of plain text is typed in; anything else pastes untracked.
+    const text = first.type === 'p' ? plainText(first.inlines) : '';
+    if (ed.doc.trackAs && blocks.length === 1 && first.type === 'p' && text.length === inlinesLength(first.inlines)) {
+      return void ed.apply(combine(cleared, typeCmd(ed.doc, { anchor: at, focus: at }, text)), { label: 'Paste' });
     }
     // Pasting paragraphs into an empty paragraph keeps the first pasted paragraph's style (headings, lists).
     const target = getParagraph(ed.doc, at.para);

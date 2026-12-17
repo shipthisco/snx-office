@@ -108,7 +108,7 @@ export class DocxEditor extends DocxViewer {
   // ------------------------------------------------------------------ lifecycle
 
   override setDocument(doc: DocxDocument): void {
-    if (this.options.track) doc.trackAs = this.options.author || 'Author';
+    doc.trackAs = this.options.track ? this.options.author || 'Author' : undefined;
     super.setDocument(doc);
     const view = this.view!;
     const engine = this.engine!;
