@@ -243,7 +243,7 @@ export class DocxViewer implements OfficeEditor {
     this.find_.set(findInDocument(this.doc, query, opts));
     this.view.refreshOverlays();
     this.updateFindCount();
-    if (this.find_.matches.length) this.revealMatch(0);
+    if (this.find_.matches.length) this.reveal(this.find_.matches[0].para, this.find_.matches[0].from);
     return this.find_.matches.length;
   }
 
@@ -254,7 +254,8 @@ export class DocxViewer implements OfficeEditor {
     this.find_.current = (this.find_.current + dir + n) % n;
     this.view?.refreshOverlays();
     this.updateFindCount();
-    this.revealMatch(this.find_.current);
+    const m = this.find_.matches[this.find_.current];
+    this.reveal(m.para, m.from);
   }
 
   destroy(): void {
@@ -359,13 +360,13 @@ export class DocxViewer implements OfficeEditor {
     this.find_.clear();
   }
 
-  private revealMatch(i: number): void {
-    const m = this.find_.matches[i];
+  /** Scroll a place in the text into view; the caret stays where it is. */
+  reveal(para: string, offset: number): void {
     const engine = this.engine;
-    if (!m || !engine || !this.view) return;
-    const f = engine.flatOf(m.para);
+    if (!engine || !this.view) return;
+    const f = engine.flatOf(para);
     if (f >= 0) engine.ensureFlat(f);
-    const hit = findLineFor(engine, m.para, m.from);
+    const hit = findLineFor(engine, para, offset);
     if (hit) this.view.scrollIntoView(hit.page, hit.x, hit.y, hit.h, 80);
   }
 
@@ -420,12 +421,8 @@ export class DocxViewer implements OfficeEditor {
   /** Scroll to a bookmark. Returns false when the document has no such bookmark. */
   goToBookmark(name: string): boolean {
     const id = this.bookmarkParagraph(name);
-    const engine = this.engine;
-    if (!id || !engine || !this.view) return false;
-    const f = engine.flatOf(id);
-    if (f >= 0) engine.ensureFlat(f);
-    const hit = findLineFor(engine, id, 0);
-    if (hit) this.view.scrollIntoView(hit.page, hit.x, hit.y, hit.h, 80);
+    if (!id || !this.engine || !this.view) return false;
+    this.reveal(id, 0);
     return true;
   }
 
