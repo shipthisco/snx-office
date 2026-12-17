@@ -1,6 +1,6 @@
 {
   "name": "@shipthisco/snx-office",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "type": "module",
   "description": "Shipthis in-house DOCX, XLSX and PDF viewer/editor as framework-agnostic web components",
   "main": "./dist/snx-office.js",

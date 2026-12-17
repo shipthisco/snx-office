@@ -35,7 +35,7 @@ one web component (`<snx-office>`) plus a small JS API. Files never leave the br
   - Tables: insert, rows/cols, merge/split, column resize.
   - Images, links, page breaks, clipboard (plain/HTML/internal), find & replace, format painter, undo/redo.
   - Ruler with draggable indents, page setup dialog, header/footer editing, navigation pane, word count.
-- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all. A host can write a tracked replacement or insertion at a quoted passage: `(editor as DocxEditor).suggest({ quote, text, mode, paragraph, author })`, select one with `showQuote(quote, paragraph)`, and highlight passages without writing to the file: `editor.review.setMarks([{ id, quote, paragraph, color }])`, then `editor.review.showMark(id)` draws one stronger and scrolls to it, and `editor.review.onMarkClick = (id) => …` hears a click in one.
+- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all. A host can write a tracked replacement or insertion at a quoted passage: `(editor as DocxEditor).suggest({ quote, text, mode, paragraph, author })`, select one with `showQuote(quote, paragraph)`, and highlight passages without writing to the file: `editor.review.setMarks([{ id, quote, paragraph, color }])`, then `editor.review.showMark(id)` draws one stronger and scrolls to it, and `editor.review.onMarkClick = (id) => …` hears a click in one. With `track` on, typing, Backspace, Delete, typing over a selection, Replace and a one-paragraph paste are written as tracked changes by `author`; Enter, joining paragraphs, tabs, formatting and tables are not tracked yet.
 - **Output:** save DOCX (unknown XML preserved, untouched parts byte-identical), export PDF (offline, via pdf-lib, with real selectable text and vector borders), HTML and TXT, print (mixed portrait/landscape sections keep their paper size).
 
 ### PDF
@@ -75,6 +75,7 @@ npm install @shipthisco/snx-office   # (private package; or build from this repo
 | `mode` | `edit` (default) or `view`; can be changed at any time. |
 | `.t` | Translation function, see [i18n](#i18n). Set it before `.data`/`src`. |
 | `.author` | Name used for comments and annotations. |
+| `.track` | Word files: typing and deleting are written as tracked changes by `.author`. Set it before `.data`. |
 | `.editor` | The live `OfficeEditor` (see below), or `null`. |
 | `.save()` | `Promise<Uint8Array \| null>` in the native format. |
 

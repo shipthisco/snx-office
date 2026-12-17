@@ -8,7 +8,7 @@
  * - commentRanges: where each comment's range starts and ends, from the comment markers kept as raw inlines.
  */
 import type { Block, DocxDocument, Inline, ParaProps, Paragraph, Pos, RawChild, RunProps } from '../model';
-import { Tx, getParagraph, inlineLength, locate, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
+import { Tx, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
 import { escapeXml } from '../../core/xml';
 import { scanXml, type XEl } from '../io/xml-scan';
 import { readParaProps, readRunProps } from '../io/read-props';
@@ -166,17 +166,26 @@ export function resolveAllRevisions(doc: DocxDocument, mode: Mode): EditResult {
   return tx.done(caret);
 }
 
-/** Replace [from, to) with `text` as tracked changes by `author`; from === to only inserts. */
-export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string): EditResult {
+/**
+ * Strike [from, to) of one paragraph and put `text` after it, as tracked changes by `author`. As in Word: the
+ * author's own insertions in the range are taken back, not struck; the author's changes that touch are joined
+ * into one; text that is already struck stays as it is. The caret lands after the struck text and the new text.
+ */
+export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string, typed?: RunProps): EditResult {
   const p = getParagraph(doc, para);
-  const stamp = ` w:author="${escapeXml(author)}" w:date="${new Date().toISOString().slice(0, 19)}Z"`;
-  const props = withoutExtra(propsAt(p.inlines, Math.min(from + 1, to)), 'w:rPrChange');
+  const by = ` w:author="${escapeXml(author)}"`;
+  const stamp = `${by} w:date="${new Date().toISOString().slice(0, 19)}Z"`;
+  const props = withoutExtra(typed ?? propsAt(p.inlines, Math.min(from + 1, to)), 'w:rPrChange');
+  let changed = false;
   const strike = (list: Inline[]): Inline[] => {
     const out: Inline[] = [];
     let group: Inline[] | null = null;
     for (const i of list) {
-      if (i.type === 'hyperlink' || (i.type === 'wrap' && !DEL.has(i.tag))) {
-        out.push({ ...i, children: strike(i.children) });
+      if (i.type === 'wrap' && i.tag === 'w:ins' && i.before.includes(by)) {
+        changed = true;
+      } else if (i.type === 'hyperlink' || (i.type === 'wrap' && !DEL.has(i.tag))) {
+        const children = strike(i.children);
+        if (children.length) out.push({ ...i, children });
         group = null;
       } else if (i.type === 'wrap' || i.type === 'bookmarkStart' || i.type === 'bookmarkEnd' || (i.type === 'raw' && !i.inRun)) {
         out.push(i);
@@ -185,8 +194,10 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
         if (!group) {
           group = [];
           out.push({ type: 'wrap', tag: 'w:del', before: `<w:del w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:del>', children: group });
+          changed = true;
         }
-        group.push(i);
+        // Word does not take w:fldSimple inside a deletion, so a struck simple field is written in the long form.
+        group.push(i.type === 'field' && i.simple ? { ...i, simple: false } : i);
       }
     }
     return out;
@@ -196,25 +207,41 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
     let pos = 0;
     for (let k = 0; k < list.length; k++) {
       const it = list[k];
-      const end = pos + inlineLength(it);
-      const holds = a < b ? pos <= a && b <= end : pos < a && a < end;
+      const len = inlineLength(it);
+      const holds = a < b ? pos <= a && b <= pos + len : pos < a && a < pos + len;
       if (holds && (it.type === 'hyperlink' || (it.type === 'wrap' && !INS.has(it.tag) && !DEL.has(it.tag)))) {
         const copy = list.slice();
         copy[k] = { ...it, children: rewrite(it.children, a - pos, b - pos) };
         return copy;
       }
-      pos = end;
+      pos += len;
     }
     const [head, rest] = splitInlines(list, a);
     const [mid, tail] = splitInlines(rest, b - a);
-    // An earlier insertion in the range keeps its w:ins around the new w:del, as Word writes it.
-    const out = [...head, ...strike(mid)];
-    if (text) out.push({ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:ins>', children: [{ type: 'text', props, text }] });
-    return [...out, ...tail];
+    // An earlier insertion by someone else keeps its w:ins around the new w:del, as Word writes it.
+    const struck = strike(mid);
+    // Text that was all struck already is not replaced again: a second Replace on it adds nothing.
+    const ins: Inline[] =
+      text && (a === b || changed)
+        ? [{ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:ins>', children: [{ type: 'text', props, text }] }]
+        : [];
+    changed ||= ins.length > 0;
+    const out: Inline[] = [];
+    // The author's changes of one kind that now touch become one change, as when Word tracks typing.
+    for (const it of [...head, ...struck, ...ins, ...tail]) {
+      const prev = out[out.length - 1];
+      if (it.type === 'wrap' && prev?.type === 'wrap' && prev.tag === it.tag && (it.tag === 'w:ins' || it.tag === 'w:del') && prev.before.includes(by) && it.before.includes(by)) {
+        out[out.length - 1] = { ...prev, children: normalizeInlines([...prev.children, ...it.children]) };
+      } else out.push(it);
+    }
+    return out;
   };
+  const inlines = rewrite(p.inlines, from, to);
+  const offset = to + inlinesLength(inlines) - inlinesLength(p.inlines);
   const tx = new Tx(doc);
-  tx.apply({ op: 'setInlines', para, inlines: rewrite(p.inlines, from, to) });
-  return tx.done({ para, offset: to + text.length });
+  // ponytail: undo keeps the paragraph's earlier inlines for every key; record a text op if long insertions cost memory.
+  if (changed) tx.apply({ op: 'setInlines', para, inlines });
+  return tx.done({ para, offset });
 }
 
 // ---------------------------------------------------------------- comments

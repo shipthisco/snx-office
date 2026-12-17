@@ -152,8 +152,7 @@ export class FindReplacePanel {
     const r = ed.range();
     const selected = r && r[0].para === m.para && r[0].offset === m.from && r[1].para === m.para && r[1].offset === m.to;
     if (!selected) return this.selectCurrent();
-    const text = this.repl.value;
-    ed.apply(replaceRange(ed.doc, m.para, m.from, m.to, text), { caret: { para: m.para, offset: m.from + text.length }, label: 'Replace' });
+    ed.apply(replaceRange(ed.doc, m.para, m.from, m.to, this.repl.value), { label: 'Replace' });
     this.search();
   }
 
@@ -168,8 +167,7 @@ export class FindReplacePanel {
     // Last to first so earlier offsets in the same paragraph stay valid.
     const parts = [];
     for (let i = ms.length - 1; i >= 0; i--) parts.push(replaceRange(doc, ms[i].para, ms[i].from, ms[i].to, text));
-    const first = ms[0];
-    ed.apply(combine(...parts), { caret: { para: first.para, offset: first.from + text.length }, label: 'Replace all' });
+    ed.apply(combine(...parts), { label: 'Replace all' });
     ed.find(this.query.value, this.opts());
     this.count.textContent = ed.tr('Replaced') + ' ' + n;
     return n;

@@ -9,6 +9,7 @@ import {
   splitParagraph, type Patch,
 } from '../model';
 import { adjacentPara, wordStep } from './nav';
+import { trackedReplace } from './revisions';
 
 export interface Sel {
   anchor: Pos;
@@ -52,8 +53,12 @@ export const isEmptyResult = (r: EditResult): boolean => r.inverse.length === 0;
 /** Delete the selection if it is not collapsed; returns the result and the position where the caret ends up. */
 function clearSel(doc: DocxDocument, s: Sel): { r: EditResult | null; pos: Pos } {
   if (isCollapsed(s)) return { r: null, pos: s.focus };
-  const r = deleteRange(doc, s.anchor, s.focus);
-  return { r, pos: r.caret ?? selRange(doc, s)[0] };
+  const [from, to] = selRange(doc, s);
+  // ponytail: text is struck paragraph by paragraph and the marks between stay; tracked merges come next.
+  const r = doc.trackAs
+    ? combine(...paragraphsInRange(doc, from, to).map((p) => replaceRange(doc, p.id, p.id === from.para ? from.offset : 0, p.id === to.para ? to.offset : paragraphLength(p), '')))
+    : deleteRange(doc, s.anchor, s.focus);
+  return { r, pos: r.caret ?? from };
 }
 
 /** Run props new text gets at `pos`: an empty paragraph uses its mark props; `pending` toggles apply on top. */
@@ -68,7 +73,7 @@ export function typeText(doc: DocxDocument, s: Sel, text: string, pending?: Patc
   const { r, pos } = clearSel(doc, s);
   if (!text) return combine(r, { inverse: [], changes: [], caret: pos });
   const props = typingProps(doc, pos, pending);
-  return combine(r, insertText(doc, pos, text, props));
+  return combine(r, doc.trackAs ? trackedReplace(doc, pos.para, pos.offset, pos.offset, text, doc.trackAs, props) : insertText(doc, pos, text, props));
 }
 
 function isListPara(res: StyleResolver, p: Paragraph): boolean {
@@ -95,7 +100,8 @@ export function deleteBackward(doc: DocxDocument, res: StyleResolver, s: Sel, wo
     const text = paragraphText(p);
     let from = word ? wordStep(text, pos.offset, -1) : pos.offset - 1;
     if (!word && from > 0 && /[\udc00-\udfff]/.test(text[from])) from--;
-    return deleteRange(doc, { para: p.id, offset: from }, pos);
+    // Tracked: the struck text stays, so the caret steps back over it.
+    return { ...replaceRange(doc, p.id, from, pos.offset, ''), caret: { para: p.id, offset: from } };
   }
   // At the start of a list item: drop the numbering first (Word behaviour).
   if (isListPara(res, p)) return combine(removeNumbering(doc, res, [p]), { inverse: [], changes: [], caret: pos });
@@ -118,7 +124,7 @@ export function deleteForward(doc: DocxDocument, s: Sel, word = false): EditResu
     const text = paragraphText(p);
     let to = word ? wordStep(text, pos.offset, 1) : pos.offset + 1;
     if (!word && to < len && /[\udc00-\udfff]/.test(text[to])) to++;
-    return deleteRange(doc, pos, { para: p.id, offset: to });
+    return replaceRange(doc, p.id, pos.offset, to, '');
   }
   const { container, index } = locate(doc, p.id);
   const next = container.blocks[index + 1];
@@ -217,6 +223,7 @@ export function setParaSpacing(doc: DocxDocument, s: Sel, which: 'before' | 'aft
 
 /** Replace a range of one paragraph with text, keeping the formatting of the first replaced character. */
 export function replaceRange(doc: DocxDocument, para: string, from: number, to: number, text: string): EditResult {
+  if (doc.trackAs) return trackedReplace(doc, para, from, to, text, doc.trackAs);
   const p = getParagraph(doc, para);
   const props = propsAt(p.inlines, Math.min(from + 1, to));
   const d = deleteRange(doc, { para, offset: from }, { para, offset: to });

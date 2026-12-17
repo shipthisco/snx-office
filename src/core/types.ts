@@ -17,6 +17,8 @@ export interface EditorOptions {
   hideToolbar?: boolean;
   /** Author name used for comments/annotations/track changes. */
   author?: string;
+  /** Word files: typing and deleting are written as tracked changes by `author`. */
+  track?: boolean;
 }
 
 export interface EditorEvents {

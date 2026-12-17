@@ -185,6 +185,8 @@ export interface DocxDocument {
   maxDocPrId: number;
   /** Highest w:id in the main part; a new tracked change takes the next one. */
   maxRevisionId: number;
+  /** Set by the editor: typing and deleting are written as tracked changes by this author. */
+  trackAs?: string;
   /** Lookup structures maintained by ops. Not part of the persistent model. */
   index: DocIndex;
   /** Comments read from the comments part (read-only; the part is written back unchanged). */
