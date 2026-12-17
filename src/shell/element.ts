@@ -14,6 +14,8 @@ export class SnxOfficeElement extends HTMLElement {
   /** Called with English text; hosts plug in their translation here. */
   t: (s: string) => string = (s) => s;
   author = '';
+  /** Set before the file is given: typing and deleting in a Word file are tracked changes by `author`. */
+  track = false;
 
   set data(v: ArrayBuffer | Uint8Array | null) {
     this._data = v;
@@ -70,6 +72,7 @@ export class SnxOfficeElement extends HTMLElement {
         mode: (this.getAttribute('mode') as EditorMode) || 'edit',
         t: this.t,
         author: this.author,
+        track: this.track,
       });
       if (seq !== this.loadSeq) return editor.destroy();
       this.editor = editor;

@@ -5,6 +5,7 @@ import { readDocx, writeDocx } from '../io';
 import { pythonDocxOpens, writeScratch } from '../io/test-util';
 import { getContainer, paragraphText, paragraphs, plainText, sections, type Paragraph } from '../model';
 import { docWith, para, words } from '../layout/test-doc';
+import * as A from './actions';
 import { DocxEditor } from './editor';
 import { reviewDocx } from './test-fixtures';
 import { commentRanges, countRevisions } from './revisions';
@@ -25,12 +26,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function editor(): DocxEditor {
-  return new DocxEditor(mount(), { measurer: new FixedMeasurer(0.5) });
+function editor(opts: { track?: boolean; author?: string } = {}): DocxEditor {
+  return new DocxEditor(mount(), { measurer: new FixedMeasurer(0.5), ...opts });
 }
 
-async function loaded(bytes: Uint8Array): Promise<DocxEditor> {
-  const ed = editor();
+async function loaded(bytes: Uint8Array, opts: { track?: boolean; author?: string } = {}): Promise<DocxEditor> {
+  const ed = editor(opts);
   await ed.load(bytes);
   ed.engine!.layoutAll();
   return ed;
@@ -492,6 +493,136 @@ describe('export', () => {
     const { width, height } = back.getPage(0).getSize();
     expect(width).toBeCloseTo(612, 0);
     expect(height).toBeCloseTo(792, 0);
+    ed.destroy();
+  });
+});
+
+describe('tracked typing inside a paragraph', () => {
+  async function tracking(): Promise<{ ed: DocxEditor; p: Paragraph; at: (text: string) => number; xml: () => Promise<string> }> {
+    const ed = await loaded(reviewDocx(), { track: true, author: 'Shipthis' });
+    const p = find(ed, 'Payment within');
+    return { ed, p, at: (text) => paragraphText(p).indexOf(text), xml: async () => readDocx(await ed.save()).pkg.text('word/document.xml')! };
+  }
+
+  it('typed text grows one insertion, and Backspace takes our own text back without striking it', async () => {
+    const { ed, p, at, xml } = await tracking();
+    const before = countRevisions(ed.doc!);
+    ed.setSelection({ para: p.id, offset: at('30') });
+    for (const ch of 'about ') A.typeText(ed, ch);
+    expect(paragraphText(p)).toContain('Payment within about 30 days');
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    expect(await xml()).toMatch(/<w:ins w:id="\d+" w:author="Shipthis" w:date="[^"]+"><w:r><w:t xml:space="preserve">about <\/w:t><\/w:r><\/w:ins>/);
+    // The caret moved into the middle of our insertion: it is one insertion still.
+    ed.setSelection({ para: p.id, offset: at('bout') });
+    A.typeText(ed, 'X');
+    expect(paragraphText(p)).toContain('aXbout ');
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    A.backspace(ed, false);
+    for (let k = 0; k < 5; k++) A.del(ed, false);
+    A.backspace(ed, false);
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    expect(countRevisions(ed.doc!)).toBe(before);
+    expect(await xml()).not.toContain('w:author="Shipthis"');
+    // An insertion from a file that quotes our name the other way is ours as well.
+    const other = find(ed, 'The carrier');
+    const theirs = other.inlines.find((i) => i.type === 'wrap' && i.tag === 'w:ins') as { before: string };
+    theirs.before = `<w:ins w:id="10" w:author='Shipthis' w:date="2026-11-01T09:00:00Z">`;
+    ed.setSelection({ para: other.id, offset: paragraphText(other).indexOf('quickly') + 7 });
+    A.backspace(ed, false);
+    expect(paragraphText(other)).toContain('quicklslowly');
+    expect(countRevisions(ed.doc!)).toBe(before);
+    ed.destroy();
+  });
+
+  it('Backspace and Delete strike the text and step over it; struck text is not struck twice', async () => {
+    const { ed, p, at, xml } = await tracking();
+    const before = countRevisions(ed.doc!);
+    const end = at('30') + 2;
+    ed.setSelection({ para: p.id, offset: end });
+    A.backspace(ed, false);
+    A.backspace(ed, false);
+    expect(ed.sel!.focus.offset).toBe(end - 2);
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    A.del(ed, false);
+    A.del(ed, false);
+    expect(ed.sel!.focus.offset).toBe(end);
+    A.del(ed, false);
+    expect(ed.sel!.focus.offset).toBe(end + 1);
+    const saved = await xml();
+    // Three keystrokes that touch are one deletion, not three.
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    expect(saved).toMatch(/<w:del w:id="\d+" w:author="Shipthis" w:date="[^"]+"><w:r><w:delText xml:space="preserve">30 <\/w:delText><\/w:r><\/w:del>/);
+    expect(pythonDocxOpens(await ed.save(), 'tracked-typing.docx')).not.toBe('');
+    ed.review.resolveAll('reject');
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    ed.undo();
+    ed.review.resolveAll('accept');
+    expect(paragraphText(p)).toContain('Payment within days');
+    ed.destroy();
+  });
+
+  it('typing over a selection strikes it and inserts after it; across paragraphs each part is struck and none is merged', async () => {
+    const { ed, p, at, xml } = await tracking();
+    ed.setSelection({ para: p.id, offset: at('30') }, { para: p.id, offset: at('30') + 2 });
+    A.typeText(ed, '45');
+    expect(await xml()).toMatch(/<w:del [^>]+><w:r><w:delText>30<\/w:delText><\/w:r><\/w:del><w:ins [^>]+><w:r><w:t>45<\/w:t><\/w:r><\/w:ins>/);
+    expect(ed.sel!.focus.offset).toBe(at('30') + 4);
+    const count = bodyParas(ed).length;
+    const heading = bodyParas(ed)[bodyParas(ed).indexOf(p) - 1];
+    ed.setSelection({ para: heading.id, offset: 2 }, { para: p.id, offset: 7 });
+    A.typeText(ed, 'Pay');
+    expect(bodyParas(ed).length).toBe(count);
+    ed.review.resolveAll('accept');
+    expect(paragraphText(heading)).toBe('Te');
+    // The typed text lands after the whole struck selection, as in Word.
+    expect(paragraphText(p)).toMatch(/^Pay within 45 days/);
+    ed.destroy();
+  });
+
+  it('Replace on a match that is already struck adds nothing; a struck simple field is written in the long form', async () => {
+    const { ed, p, at, xml } = await tracking();
+    const before = countRevisions(ed.doc!);
+    ed.findPanel.set('30 days', '45 days');
+    expect(ed.findPanel.replaceAll()).toBe(1);
+    expect(ed.findPanel.replaceAll()).toBe(0);
+    expect(countRevisions(ed.doc!)).toBe(before + 2);
+    expect(paragraphText(p)).toContain('within 30 days45 days');
+    ed.setSelection({ para: p.id, offset: at('Payment') });
+    ed.tools.insertPageNumber('cursor', false);
+    (p.inlines.find((i) => i.type === 'field') as { attrs?: string }).attrs = ' w:fldLock="true"';
+    A.backspace(ed, false);
+    const saved = await xml();
+    expect(saved).not.toContain('w:fldSimple');
+    expect(saved).toContain('<w:fldChar w:fldCharType="begin" w:fldLock="true"/>');
+    expect(saved).toContain('w:delInstrText');
+    expect(pythonDocxOpens(await ed.save(), 'tracked-field.docx')).not.toBe('');
+    ed.destroy();
+  });
+
+  it('a paste that plain text cannot carry goes in whole, and the struck selection keeps its replacement', async () => {
+    const { ed, p, at } = await tracking();
+    const before = countRevisions(ed.doc!);
+    ed.setSelection({ para: p.id, offset: at('30') }, { para: p.id, offset: at('30') + 2 });
+    const number = { type: 'field', simple: true, instr: ' PAGE ', props: {}, result: [{ type: 'text', props: {}, text: '12' }] };
+    ed.input.pasteData({ json: JSON.stringify({ v: 1, blocks: [{ type: 'p', id: 'pasted', props: {}, inlines: [number], rev: 0 }] }) });
+    expect(p.inlines.some((i) => i.type === 'field')).toBe(true);
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    ed.destroy();
+  });
+
+  it('with tracking off, typing and deleting are plain edits', async () => {
+    const tracked = await loaded(reviewDocx(), { track: true, author: 'Shipthis' });
+    editor().setDocument(tracked.doc!);
+    expect(tracked.doc!.trackAs).toBeUndefined();
+    const ed = await loaded(reviewDocx());
+    const p = find(ed, 'Payment within');
+    const before = countRevisions(ed.doc!);
+    ed.setSelection({ para: p.id, offset: 3 });
+    A.typeText(ed, 'x');
+    A.backspace(ed, false);
+    A.backspace(ed, false);
+    expect(countRevisions(ed.doc!)).toBe(before);
+    expect(paragraphText(p)).toMatch(/^Pament/);
     ed.destroy();
   });
 });
