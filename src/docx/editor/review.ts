@@ -55,9 +55,10 @@ export class ReviewController {
     view.layer.append(this.layer);
     this.offView = view.addViewListener(() => this.paint());
     this.offOverlay = view.addOverlay((p) => this.overlay(p));
-    view.scroll.addEventListener('click', () => {
+    view.scroll.addEventListener('click', (e) => {
       const s = this.ed.sel;
-      if (!s || !isCollapsed(s)) return;
+      // A click on the background around the pages keeps the caret where it was, so it names no mark.
+      if (!s || !isCollapsed(s) || !(e.target as HTMLElement).closest('.snx-docx-page')) return;
       const at = s.focus;
       const hit = this.marks.find((mark) => mark.info?.from.para === at.para && mark.info.from.offset <= at.offset && at.offset < mark.info.to.offset);
       if (hit) this.onMarkClick?.(hit.id);
@@ -141,7 +142,7 @@ export class ReviewController {
   /** Draw one mark stronger and the others fainter, and scroll to it; false when its quote is not in the body. */
   showMark(id: string | null): boolean {
     const info = this.marks.find((mark) => mark.id === id)?.info;
-    this.activeMark = info ? id : null;
+    this.activeMark = id;
     this.ed.view?.refreshOverlays();
     if (info) this.ed.reveal(info.from.para, info.from.offset);
     return !!info;
@@ -154,9 +155,10 @@ export class ReviewController {
 
   private overlay(page: PageLayout): OverlayRect[] {
     const out: OverlayRect[] = [];
+    const active = this.marks.some((mark) => mark.id === this.activeMark && mark.info) ? this.activeMark : null;
     for (const mark of this.marks) {
       for (const r of pageSelection(this.ed.engine!, mark.info, page)) {
-        r.cls = 'snx-docx-mark' + (mark.id === this.activeMark ? ' active' : this.activeMark ? ' dim' : '');
+        r.cls = 'snx-docx-mark' + (mark.id === active ? ' active' : active ? ' dim' : '');
         r.color = mark.color;
         out.push(r);
       }

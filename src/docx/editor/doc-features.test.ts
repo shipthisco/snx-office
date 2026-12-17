@@ -220,16 +220,26 @@ describe('tracked writes at a quote', () => {
     const at = paragraphText(p).indexOf('within');
     for (const [from, to] of [[at, at], [0, at], [paragraphText(p).length, paragraphText(p).length]]) {
       ed.setSelection({ para: p.id, offset: from }, { para: p.id, offset: to });
-      ed.view!.scroll.click();
+      ed.host.querySelector<HTMLElement>('.snx-docx-page')!.click();
     }
+    expect(clicked).toEqual(['a']);
+    // A click on the background around the pages leaves the caret in the mark and names nothing.
+    ed.setSelection({ para: p.id, offset: at });
+    ed.view!.scroll.click();
     expect(clicked).toEqual(['a']);
     // A mark that is not in the file cannot be the strong one, so nothing is dimmed for it.
     expect(ed.review.showMark('c')).toBe(false);
     expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark', 'snx-docx-mark']);
     expect(readDocx(await ed.save()).pkg.text('word/document.xml')).toBe(before);
+    // Once the strong mark's quote is struck, or its mark is taken off the list, the others are no longer dimmed.
+    ed.review.showMark('a');
     ed.suggest({ quote: 'Payment within 30 days', text: 'Payment within 45 days', author: 'Shipthis' });
     await new Promise((done) => setTimeout(done, 300));
     expect(marks().map((el) => el.style.getPropertyValue('--snx-mark'))).toEqual(['blue']);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark']);
+    ed.review.showMark('b');
+    ed.review.setMarks([{ id: 'd', quote: 'carrier', color: 'blue' }]);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark']);
     ed.destroy();
   });
 
