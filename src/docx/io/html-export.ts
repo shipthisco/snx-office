@@ -143,7 +143,9 @@ function inlinesHtml(ctx: Ctx, list: Inline[], rp: ResolvedPara): string {
   let s = '';
   for (const i of list) {
     switch (i.type) {
-      case 'text': {
+      case 'text':
+      case 'raw': {
+        if (!i.text) break;
         const r = ctx.res.run(i.props, rp.styleId, ctx.tableStyle ? { tableStyle: ctx.tableStyle } : undefined);
         if (r.vanish) break;
         s += `<span style="${runCss(r)}">${esc(i.text).replace(/ {2}/g, ' &nbsp;')}</span>`;
@@ -178,9 +180,6 @@ function inlinesHtml(ctx: Ctx, list: Inline[], rp: ResolvedPara): string {
       case 'wrap':
         if (i.tag === 'w:del' || i.tag === 'w:moveFrom') break;
         s += inlinesHtml(ctx, i.children, rp);
-        break;
-      case 'raw':
-        if (i.text) s += esc(i.text);
         break;
     }
   }

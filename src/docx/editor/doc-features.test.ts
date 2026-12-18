@@ -2,15 +2,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { FixedMeasurer } from '../layout';
 import { readDocx, writeDocx } from '../io';
-import { writeScratch } from '../io/test-util';
+import { pythonDocxOpens, writeScratch } from '../io/test-util';
 import { getContainer, paragraphText, paragraphs, plainText, sections, type Paragraph } from '../model';
 import { docWith, para, words } from '../layout/test-doc';
+import * as A from './actions';
 import { DocxEditor } from './editor';
 import { reviewDocx } from './test-fixtures';
 import { commentRanges, countRevisions } from './revisions';
 import { applySetup, readSetup } from './page-setup';
 import { outline, countStats } from './nav-pane';
 import { exportPdf } from '../render/pdf-export';
+import { findQuote } from '../render/find';
+import { OpcPackage } from '../../core/zip';
 
 function mount(): HTMLElement {
   const host = document.createElement('div');
@@ -23,12 +26,12 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function editor(): DocxEditor {
-  return new DocxEditor(mount(), { measurer: new FixedMeasurer(0.5) });
+function editor(opts: { track?: boolean; author?: string } = {}): DocxEditor {
+  return new DocxEditor(mount(), { measurer: new FixedMeasurer(0.5), ...opts });
 }
 
-async function loaded(bytes: Uint8Array): Promise<DocxEditor> {
-  const ed = editor();
+async function loaded(bytes: Uint8Array, opts: { track?: boolean; author?: string } = {}): Promise<DocxEditor> {
+  const ed = editor(opts);
   await ed.load(bytes);
   ed.engine!.layoutAll();
   return ed;
@@ -108,6 +111,204 @@ describe('tracked changes', () => {
     const re = readDocx(rejected);
     expect(re.pkg.text('word/document.xml')).not.toMatch(/<w:(ins|del|rPrChange) /);
     ed.destroy();
+  });
+});
+
+describe('tracked writes at a quote', () => {
+  it('finds a quote as it reads: deleted text skipped, case, spacing, dashes and quote marks ignored', async () => {
+    const ed = await loaded(reviewDocx());
+    const doc = ed.doc!;
+    const p = find(ed, 'carrier');
+    const m = findQuote(doc, 'ships GOODS  quickly today')!;
+    expect(m.para).toBe(p.id);
+    expect(paragraphText(p).slice(m.from, m.to)).toMatch(/^ships goods.* quicklyslowly today$/);
+    expect(findQuote(doc, 'goods slowly')).toBeNull();
+    // The 1-based body paragraph picks among repeats; past the last one, the first match is taken.
+    expect(findQuote(doc, 'with enough words', 20)!.para).toBe(bodyParas(ed)[19].id);
+    expect(findQuote(doc, 'with enough words', 999)!.para).toBe(bodyParas(ed)[7].id);
+    ed.setDocument(docWith([para('The “Carrier’s” non‑binding offer – 30 days')]));
+    const q = findQuote(ed.doc!, `"carrier's" non-binding offer - 30`)!;
+    expect(paragraphText(bodyParas(ed)[0]).slice(q.from, q.to)).toBe('“Carrier’s” non‑binding offer – 30');
+    // A letter stored as base + combining mark and its composed form find each other.
+    ed.setDocument(docWith([para('Cafe\u0301 tariff, café duty')]));
+    expect(findQuote(ed.doc!, 'café tariff, cafe\u0301 duty')).toEqual({ para: bodyParas(ed)[0].id, from: 0, to: 23 });
+    ed.destroy();
+  });
+
+  it('replaces a quote as a tracked deletion and insertion by the author; undo, reject and accept give the right text', async () => {
+    const ed = await loaded(reviewDocx());
+    const p = find(ed, 'Payment within');
+    expect(ed.suggest({ quote: 'payment within 30 days', text: 'Payment within 45 days', author: 'Shipthis & Co' })).toBe('replaced');
+    expect(countRevisions(ed.doc!)).toBe(5);
+    expect(plainText(p.inlines)).toContain('Payment within 45 days');
+    expect(plainText(p.inlines)).not.toContain('30 days');
+    const saved = await ed.save();
+    writeScratch('review-suggested.docx', saved);
+    const xml = readDocx(saved).pkg.text('word/document.xml')!;
+    expect(xml).toMatch(
+      /<w:del w:id="13" w:author="Shipthis &amp; Co" w:date="\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"><w:r><w:delText>Payment within 30 days<\/w:delText><\/w:r><\/w:del><w:ins w:id="14" w:author="Shipthis &amp; Co" w:date="[^"]+"><w:r><w:t>Payment within 45 days<\/w:t><\/w:r><\/w:ins>/
+    );
+    expect(pythonDocxOpens(saved, 'review-suggested.docx')).not.toBe('');
+    // The comment range around the replaced words is kept.
+    expect(commentRanges(readDocx(saved)).has('1')).toBe(true);
+    ed.undo();
+    expect(countRevisions(ed.doc!)).toBe(3);
+    expect(plainText(p.inlines)).toContain('Payment within 30 days');
+    ed.redo();
+    ed.review.resolveAll('reject');
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    ed.undo();
+    ed.review.resolveAll('accept');
+    expect(paragraphText(p)).toContain('Payment within 45 days');
+    expect(paragraphText(p)).not.toContain('30 days');
+    ed.destroy();
+  });
+
+  it('replaces across earlier tracked changes: their deletion stays theirs, their insertion is struck inside it', async () => {
+    const ed = await loaded(reviewDocx());
+    const p = find(ed, 'carrier');
+    expect(ed.suggest({ quote: 'goods quickly today', text: 'cargo on time', author: 'Shipthis' })).toBe('replaced');
+    expect(plainText(p.inlines)).toMatch(/ships cargo on time\.$/);
+    const xml = readDocx(await ed.save()).pkg.text('word/document.xml')!;
+    expect(xml).toContain('<w:ins w:id="10" w:author="Reviewer" w:date="2026-11-02T10:00:00Z"><w:del w:id="14" w:author="Shipthis"');
+    expect(xml).toContain('<w:del w:id="11" w:author="Reviewer" w:date="2026-11-02T10:00:00Z"><w:r><w:delText>slowly</w:delText></w:r></w:del>');
+    ed.review.resolveAll('reject');
+    expect(paragraphText(p)).toMatch(/ships goods. slowly today\.$/);
+    // A quote inside a hyperlink is changed inside it: the link is not split in two.
+    expect(ed.suggest({ quote: 'Terms', text: 'Conditions', paragraph: 3, author: 'Shipthis' })).toBe('replaced');
+    const linked = readDocx(await ed.save()).pkg.text('word/document.xml')!;
+    expect(linked.match(/<w:hyperlink /g)!.length).toBe(1);
+    expect(linked).toMatch(/<w:hyperlink w:anchor="_Toc2" w:history="1"><w:del [^>]+><w:r><w:delText>Terms<\/w:delText><\/w:r><\/w:del><w:ins [^>]+><w:r><w:t>Conditions<\/w:t><\/w:r><\/w:ins><w:r><w:tab\/>/);
+    ed.destroy();
+  });
+
+  it('reads a quote through a field and writes the deleted field code as Word expects it', async () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    const field =
+      '<w:r><w:t xml:space="preserve">Payment within </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> REF days \\h </w:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>30</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> days</w:t></w:r>';
+    pkg.setText('word/document.xml', pkg.text('word/document.xml')!.replace('<w:r><w:t>Payment within 30 days</w:t></w:r>', field));
+    const ed = await loaded(pkg.write());
+    expect(ed.suggest({ quote: 'Payment within 30 days', text: 'Payment within 45 days', author: 'Shipthis' })).toBe('replaced');
+    const struck = readDocx(await ed.save()).pkg.text('word/document.xml')!;
+    expect(struck).toContain('<w:delInstrText xml:space="preserve"> REF days \\h </w:delInstrText>');
+    expect(struck).not.toContain('<w:instrText xml:space="preserve"> REF days');
+    ed.review.resolveAll('reject');
+    const kept = readDocx(await ed.save()).pkg.text('word/document.xml')!;
+    expect(kept).toContain('<w:instrText xml:space="preserve"> REF days \\h </w:instrText>');
+    expect(kept).not.toContain('w:delInstrText');
+    ed.destroy();
+  });
+
+  it('marks quotes in a colour without writing to the file, and drops a mark whose quote is struck', async () => {
+    const ed = await loaded(reviewDocx());
+    const before = readDocx(await ed.save()).pkg.text('word/document.xml');
+    ed.review.setMarks([
+      { id: 'a', quote: 'payment within 30 days', color: 'red' },
+      { id: 'b', quote: 'carrier', color: 'blue' },
+      { id: 'c', quote: 'not in the file', color: 'green' },
+    ]);
+    const marks = (): HTMLElement[] => [...ed.host.querySelectorAll<HTMLElement>('.snx-docx-mark')];
+    expect(marks().map((el) => el.style.getPropertyValue('--snx-mark'))).toEqual(['red', 'blue']);
+    const caret = ed.sel!.focus;
+    expect(ed.review.showMark('a')).toBe(true);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark active', 'snx-docx-mark dim']);
+    expect(ed.sel!.focus).toEqual(caret);
+    // A click that puts the caret in a mark names it; a click elsewhere, or a dragged selection, does not.
+    const clicked: string[] = [];
+    ed.review.onMarkClick = (id) => clicked.push(id);
+    const p = find(ed, 'Payment within');
+    const at = paragraphText(p).indexOf('within');
+    for (const [from, to] of [[at, at], [0, at], [paragraphText(p).length, paragraphText(p).length]]) {
+      ed.setSelection({ para: p.id, offset: from }, { para: p.id, offset: to });
+      ed.host.querySelector<HTMLElement>('.snx-docx-page')!.click();
+    }
+    expect(clicked).toEqual(['a']);
+    // A click on the background around the pages leaves the caret in the mark and names nothing.
+    ed.setSelection({ para: p.id, offset: at });
+    ed.view!.scroll.click();
+    expect(clicked).toEqual(['a']);
+    // A mark that is not in the file cannot be the strong one, so nothing is dimmed for it.
+    expect(ed.review.showMark('c')).toBe(false);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark', 'snx-docx-mark']);
+    expect(readDocx(await ed.save()).pkg.text('word/document.xml')).toBe(before);
+    // Once the strong mark's quote is struck, or its mark is taken off the list, the others are no longer dimmed.
+    ed.review.showMark('a');
+    ed.suggest({ quote: 'Payment within 30 days', text: 'Payment within 45 days', author: 'Shipthis' });
+    await new Promise((done) => setTimeout(done, 300));
+    expect(marks().map((el) => el.style.getPropertyValue('--snx-mark'))).toEqual(['blue']);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark']);
+    ed.review.showMark('b');
+    ed.review.setMarks([{ id: 'd', quote: 'carrier', color: 'blue' }]);
+    expect(marks().map((el) => el.className)).toEqual(['snx-docx-mark']);
+    ed.destroy();
+  });
+
+  it('passes over a quote that stops inside a field, and strikes a field code under any prefix without touching its text', async () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    const field =
+      '<w:r><w:t xml:space="preserve">Payment within </w:t></w:r><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><x:instrText xml:space="preserve"> REF w:instrText \\h </x:instrText></w:r>' +
+      '<w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>30 days</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>';
+    const xml = pkg.text('word/document.xml')!.replace('<w:r><w:t>Payment within 30 days</w:t></w:r>', field);
+    pkg.setText('word/document.xml', xml.replace('<w:document ', '<w:document xmlns:x="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '));
+    const ed = await loaded(pkg.write());
+    expect(ed.suggest({ quote: 'within 30', text: 'within 45', author: 'Shipthis' })).toBe('not_found');
+    expect(ed.suggest({ quote: 'within 30 days', text: 'within 45 days', author: 'Shipthis' })).toBe('replaced');
+    expect(readDocx(await ed.save()).pkg.text('word/document.xml')!).toContain('<x:delInstrText xml:space="preserve"> REF w:instrText \\h </x:delInstrText>');
+    ed.review.resolveAll('reject');
+    expect(readDocx(await ed.save()).pkg.text('word/document.xml')!).toContain('<x:instrText xml:space="preserve"> REF w:instrText \\h </x:instrText>');
+    ed.destroy();
+  });
+
+  it('finds a quote written without the hyphen that Word stores as an element, and strikes the element with it', async () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    pkg.setText('word/document.xml', pkg.text('word/document.xml')!.replace('Payment within', 'Non</w:t><w:noBreakHyphen/><w:t xml:space="preserve">Payment within'));
+    const ed = await loaded(pkg.write());
+    expect(ed.suggest({ quote: 'NonPayment within 30 days', text: 'Late payment', author: 'Shipthis' })).toBe('replaced');
+    const struck = readDocx(await ed.save()).pkg.text('word/document.xml')!;
+    expect(struck).toMatch(/<w:del [^>]*><w:r><w:delText>Non<\/w:delText><\/w:r><w:r><w:noBreakHyphen\/><\/w:r><w:r><w:delText[^>]*>Payment within 30 days</);
+    ed.review.resolveAll('reject');
+    expect(readDocx(await ed.save()).pkg.text('word/document.xml')!).toContain('Non</w:t></w:r><w:r><w:noBreakHyphen/></w:r>');
+    ed.destroy();
+  });
+
+  it('rejects a tracked formatting change on a hyphen element along with the text around it', async () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    pkg.setText('word/document.xml', pkg.text('word/document.xml')!.replace('<w:t xml:space="preserve"> today.</w:t>', '<w:t xml:space="preserve"> to</w:t><w:noBreakHyphen/><w:t>day.</w:t>'));
+    const ed = await loaded(pkg.write());
+    expect(countRevisions(ed.doc!)).toBe(5);
+    ed.review.resolveAll('reject');
+    expect(countRevisions(ed.doc!)).toBe(0);
+    const xml = readDocx(await ed.save()).pkg.text('word/document.xml')!;
+    expect(xml).toContain('<w:r><w:noBreakHyphen/></w:r>');
+    expect(xml).not.toContain('w:rPrChange');
+    ed.destroy();
+  });
+
+  it('inserts after a quote, reports a quote that is gone, and refuses in view mode', async () => {
+    const ed = await loaded(reviewDocx());
+    const p = find(ed, 'Payment within');
+    expect(ed.suggest({ quote: 'Payment within 30 days', text: 'of the invoice date', mode: 'insert_after', author: 'Shipthis' })).toBe('inserted');
+    expect(plainText(p.inlines)).toContain('Payment within 30 days of the invoice date');
+    expect(countRevisions(ed.doc!)).toBe(4);
+    expect(ed.suggest({ quote: 'Payment within 90 days', text: 'x' })).toBe('not_found');
+    expect(ed.showQuote('within 30 days of the invoice')).toBe(true);
+    const [a, b] = ed.range()!;
+    expect(plainText(p.inlines).slice(a.offset, b.offset)).toBe('within 30 days of the invoice');
+    expect(ed.showQuote('no such words')).toBe(false);
+    ed.setMode('view');
+    expect(ed.suggest({ quote: 'Payment within 30 days', text: 'x' })).toBe('refused');
+    expect(countRevisions(ed.doc!)).toBe(4);
+    ed.destroy();
+  });
+
+  it('counts the ids already in the file whatever prefix, quote mark or spacing they are written with', () => {
+    const pkg = OpcPackage.read(reviewDocx());
+    expect(readDocx(pkg.write()).maxRevisionId).toBe(12);
+    const xml = pkg.text('word/document.xml')!;
+    pkg.setText('word/document.xml', xml.replace(/(<\/?)w:|xmlns:w=/g, (m, lt) => (lt ? lt + 'x:' : 'xmlns:x=')).replace(/ w:(\w+)="([^"]*)"/g, "\n\tx:$1 = '$2'"));
+    expect(readDocx(pkg.write()).maxRevisionId).toBe(12);
+    expect(readDocx(writeDocx(docWith([para('No ids here')]))).maxRevisionId).toBe(0);
   });
 });
 
@@ -292,6 +493,136 @@ describe('export', () => {
     const { width, height } = back.getPage(0).getSize();
     expect(width).toBeCloseTo(612, 0);
     expect(height).toBeCloseTo(792, 0);
+    ed.destroy();
+  });
+});
+
+describe('tracked typing inside a paragraph', () => {
+  async function tracking(): Promise<{ ed: DocxEditor; p: Paragraph; at: (text: string) => number; xml: () => Promise<string> }> {
+    const ed = await loaded(reviewDocx(), { track: true, author: 'Shipthis' });
+    const p = find(ed, 'Payment within');
+    return { ed, p, at: (text) => paragraphText(p).indexOf(text), xml: async () => readDocx(await ed.save()).pkg.text('word/document.xml')! };
+  }
+
+  it('typed text grows one insertion, and Backspace takes our own text back without striking it', async () => {
+    const { ed, p, at, xml } = await tracking();
+    const before = countRevisions(ed.doc!);
+    ed.setSelection({ para: p.id, offset: at('30') });
+    for (const ch of 'about ') A.typeText(ed, ch);
+    expect(paragraphText(p)).toContain('Payment within about 30 days');
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    expect(await xml()).toMatch(/<w:ins w:id="\d+" w:author="Shipthis" w:date="[^"]+"><w:r><w:t xml:space="preserve">about <\/w:t><\/w:r><\/w:ins>/);
+    // The caret moved into the middle of our insertion: it is one insertion still.
+    ed.setSelection({ para: p.id, offset: at('bout') });
+    A.typeText(ed, 'X');
+    expect(paragraphText(p)).toContain('aXbout ');
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    A.backspace(ed, false);
+    for (let k = 0; k < 5; k++) A.del(ed, false);
+    A.backspace(ed, false);
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    expect(countRevisions(ed.doc!)).toBe(before);
+    expect(await xml()).not.toContain('w:author="Shipthis"');
+    // An insertion from a file that quotes our name the other way is ours as well.
+    const other = find(ed, 'The carrier');
+    const theirs = other.inlines.find((i) => i.type === 'wrap' && i.tag === 'w:ins') as { before: string };
+    theirs.before = `<w:ins w:id="10" w:author='Shipthis' w:date="2026-11-01T09:00:00Z">`;
+    ed.setSelection({ para: other.id, offset: paragraphText(other).indexOf('quickly') + 7 });
+    A.backspace(ed, false);
+    expect(paragraphText(other)).toContain('quicklslowly');
+    expect(countRevisions(ed.doc!)).toBe(before);
+    ed.destroy();
+  });
+
+  it('Backspace and Delete strike the text and step over it; struck text is not struck twice', async () => {
+    const { ed, p, at, xml } = await tracking();
+    const before = countRevisions(ed.doc!);
+    const end = at('30') + 2;
+    ed.setSelection({ para: p.id, offset: end });
+    A.backspace(ed, false);
+    A.backspace(ed, false);
+    expect(ed.sel!.focus.offset).toBe(end - 2);
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    A.del(ed, false);
+    A.del(ed, false);
+    expect(ed.sel!.focus.offset).toBe(end);
+    A.del(ed, false);
+    expect(ed.sel!.focus.offset).toBe(end + 1);
+    const saved = await xml();
+    // Three keystrokes that touch are one deletion, not three.
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    expect(saved).toMatch(/<w:del w:id="\d+" w:author="Shipthis" w:date="[^"]+"><w:r><w:delText xml:space="preserve">30 <\/w:delText><\/w:r><\/w:del>/);
+    expect(pythonDocxOpens(await ed.save(), 'tracked-typing.docx')).not.toBe('');
+    ed.review.resolveAll('reject');
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    ed.undo();
+    ed.review.resolveAll('accept');
+    expect(paragraphText(p)).toContain('Payment within days');
+    ed.destroy();
+  });
+
+  it('typing over a selection strikes it and inserts after it; across paragraphs each part is struck and none is merged', async () => {
+    const { ed, p, at, xml } = await tracking();
+    ed.setSelection({ para: p.id, offset: at('30') }, { para: p.id, offset: at('30') + 2 });
+    A.typeText(ed, '45');
+    expect(await xml()).toMatch(/<w:del [^>]+><w:r><w:delText>30<\/w:delText><\/w:r><\/w:del><w:ins [^>]+><w:r><w:t>45<\/w:t><\/w:r><\/w:ins>/);
+    expect(ed.sel!.focus.offset).toBe(at('30') + 4);
+    const count = bodyParas(ed).length;
+    const heading = bodyParas(ed)[bodyParas(ed).indexOf(p) - 1];
+    ed.setSelection({ para: heading.id, offset: 2 }, { para: p.id, offset: 7 });
+    A.typeText(ed, 'Pay');
+    expect(bodyParas(ed).length).toBe(count);
+    ed.review.resolveAll('accept');
+    expect(paragraphText(heading)).toBe('Te');
+    // The typed text lands after the whole struck selection, as in Word.
+    expect(paragraphText(p)).toMatch(/^Pay within 45 days/);
+    ed.destroy();
+  });
+
+  it('Replace on a match that is already struck adds nothing; a struck simple field is written in the long form', async () => {
+    const { ed, p, at, xml } = await tracking();
+    const before = countRevisions(ed.doc!);
+    ed.findPanel.set('30 days', '45 days');
+    expect(ed.findPanel.replaceAll()).toBe(1);
+    expect(ed.findPanel.replaceAll()).toBe(0);
+    expect(countRevisions(ed.doc!)).toBe(before + 2);
+    expect(paragraphText(p)).toContain('within 30 days45 days');
+    ed.setSelection({ para: p.id, offset: at('Payment') });
+    ed.tools.insertPageNumber('cursor', false);
+    (p.inlines.find((i) => i.type === 'field') as { attrs?: string }).attrs = ' w:fldLock="true"';
+    A.backspace(ed, false);
+    const saved = await xml();
+    expect(saved).not.toContain('w:fldSimple');
+    expect(saved).toContain('<w:fldChar w:fldCharType="begin" w:fldLock="true"/>');
+    expect(saved).toContain('w:delInstrText');
+    expect(pythonDocxOpens(await ed.save(), 'tracked-field.docx')).not.toBe('');
+    ed.destroy();
+  });
+
+  it('a paste that plain text cannot carry goes in whole, and the struck selection keeps its replacement', async () => {
+    const { ed, p, at } = await tracking();
+    const before = countRevisions(ed.doc!);
+    ed.setSelection({ para: p.id, offset: at('30') }, { para: p.id, offset: at('30') + 2 });
+    const number = { type: 'field', simple: true, instr: ' PAGE ', props: {}, result: [{ type: 'text', props: {}, text: '12' }] };
+    ed.input.pasteData({ json: JSON.stringify({ v: 1, blocks: [{ type: 'p', id: 'pasted', props: {}, inlines: [number], rev: 0 }] }) });
+    expect(p.inlines.some((i) => i.type === 'field')).toBe(true);
+    expect(countRevisions(ed.doc!)).toBe(before + 1);
+    ed.destroy();
+  });
+
+  it('with tracking off, typing and deleting are plain edits', async () => {
+    const tracked = await loaded(reviewDocx(), { track: true, author: 'Shipthis' });
+    editor().setDocument(tracked.doc!);
+    expect(tracked.doc!.trackAs).toBeUndefined();
+    const ed = await loaded(reviewDocx());
+    const p = find(ed, 'Payment within');
+    const before = countRevisions(ed.doc!);
+    ed.setSelection({ para: p.id, offset: 3 });
+    A.typeText(ed, 'x');
+    A.backspace(ed, false);
+    A.backspace(ed, false);
+    expect(countRevisions(ed.doc!)).toBe(before);
+    expect(paragraphText(p)).toMatch(/^Pament/);
     ed.destroy();
   });
 });

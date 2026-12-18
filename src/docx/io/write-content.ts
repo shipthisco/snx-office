@@ -129,8 +129,11 @@ function inlineXml(ctx: WriteCtx, i: Inline, deleted: boolean): string {
       const del = deleted || i.tag === 'w:del' || i.tag === 'w:moveFrom';
       return i.before + inlinesXml(ctx, i.children, del) + i.after;
     }
-    case 'raw':
-      return i.inRun ? run(runPropsXml(i.props), i.xml) : i.xml;
+    case 'raw': {
+      // Word reads a field code as w:delInstrText inside a deletion and as w:instrText outside one, never the other.
+      const xml = i.fld === 'instr' ? i.xml.replace(/(<\/?(?:[\w.-]+:)?)(?:delI|i)nstrText/g, deleted ? '$1delInstrText' : '$1instrText') : i.xml;
+      return i.inRun ? run(runPropsXml(i.props), xml) : xml;
+    }
   }
 }
 
@@ -140,7 +143,8 @@ function fieldXml(ctx: WriteCtx, f: FieldInline, deleted: boolean): string {
     return `${open}>${inlinesXml(ctx, f.result, deleted)}</w:fldSimple>`;
   }
   const rPr = runPropsXml(f.props);
-  const begin = f.begin ? inlineXml(ctx, f.begin, deleted) : run(rPr, '<w:fldChar w:fldCharType="begin"/>');
+  // A simple field written in the long form keeps its lock and dirty flags on the first mark.
+  const begin = f.begin ? inlineXml(ctx, f.begin, deleted) : run(rPr, `<w:fldChar w:fldCharType="begin"${f.attrs ?? ''}/>`);
   const code = f.code
     ? inlinesXml(ctx, f.code, deleted)
     : run(rPr, `<${deleted ? 'w:delInstrText' : 'w:instrText'} xml:space="preserve"> ${escapeXml(f.instr)} </${deleted ? 'w:delInstrText' : 'w:instrText'}>`);

@@ -6,7 +6,7 @@ import { h } from '../../core/dom';
 import type { Pos } from '../model';
 import { comparePos, getParagraph, paragraphText } from '../model';
 import { partOf } from '../layout';
-import { combine, replaceRange } from './commands';
+import { combine, isEmptyResult, replaceRange } from './commands';
 import type { DocxEditor } from './editor';
 
 export class FindReplacePanel {
@@ -152,27 +152,26 @@ export class FindReplacePanel {
     const r = ed.range();
     const selected = r && r[0].para === m.para && r[0].offset === m.from && r[1].para === m.para && r[1].offset === m.to;
     if (!selected) return this.selectCurrent();
-    const text = this.repl.value;
-    ed.apply(replaceRange(ed.doc, m.para, m.from, m.to, text), { caret: { para: m.para, offset: m.from + text.length }, label: 'Replace' });
+    ed.apply(replaceRange(ed.doc, m.para, m.from, m.to, this.repl.value), { label: 'Replace' });
     this.search();
   }
 
   replaceAll(): number {
     const ed = this.ed;
     if (!ed.isEditable() || !ed.doc) return 0;
-    const n = ed.find(this.query.value, this.opts());
-    if (!n) return 0;
+    if (!ed.find(this.query.value, this.opts())) return 0;
     const doc = ed.doc;
     const text = this.repl.value;
     const ms = ed.find_.matches;
     // Last to first so earlier offsets in the same paragraph stay valid.
     const parts = [];
     for (let i = ms.length - 1; i >= 0; i--) parts.push(replaceRange(doc, ms[i].para, ms[i].from, ms[i].to, text));
-    const first = ms[0];
-    ed.apply(combine(...parts), { caret: { para: first.para, offset: first.from + text.length }, label: 'Replace all' });
+    ed.apply(combine(...parts), { label: 'Replace all' });
     ed.find(this.query.value, this.opts());
-    this.count.textContent = ed.tr('Replaced') + ' ' + n;
-    return n;
+    // With tracking on, a match that is already struck is left as it is and is not counted.
+    const done = parts.filter((r) => !isEmptyResult(r)).length;
+    this.count.textContent = ed.tr('Replaced') + ' ' + done;
+    return done;
   }
 
   /** Programmatic API (tests / hosts). */

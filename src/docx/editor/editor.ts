@@ -8,9 +8,11 @@
  */
 import type { EditorOptions, EditorMode } from '../../core/types';
 import type { Change, DocxDocument, EditResult, Paragraph, Pos, RunProps } from '../model';
-import { getParagraph, makeUndoCommand, paragraphLength, paragraphText, type Patch } from '../model';
+import { getParagraph, makeUndoCommand, paragraphLength, paragraphText, paragraphs, type Patch } from '../model';
 import { caretRect, findLine, hitTest, partOf } from '../layout';
 import { DocxViewer, type DocxViewerOptions } from '../render/viewer';
+import { findQuote } from '../render/find';
+import { trackedReplace } from './revisions';
 import { clampPos, isCollapsed, selParagraphs, selRange, type Sel } from './commands';
 import { caretX, docEnd, docStart, edgeParagraph, lineEdge, moveChar, moveVertical, moveWord, wordAt } from './nav';
 import { CaretView, pageSelection, selInfo, type SelInfo } from './overlay';
@@ -106,6 +108,7 @@ export class DocxEditor extends DocxViewer {
   // ------------------------------------------------------------------ lifecycle
 
   override setDocument(doc: DocxDocument): void {
+    doc.trackAs = this.options.track ? this.options.author || 'Author' : undefined;
     super.setDocument(doc);
     const view = this.view!;
     const engine = this.engine!;
@@ -376,6 +379,31 @@ export class DocxEditor extends DocxViewer {
     this.afterChange(r.changes, opts.caret ?? r.caret, opts);
     this.lastEditMs = performance.now() - t0;
     return true;
+  }
+
+  /** Select a quote where it reads in the body (see findQuote) and scroll to it; when it is gone, its paragraph. */
+  showQuote(quote: string, paragraph?: number): boolean {
+    if (!this.doc) return false;
+    const m = findQuote(this.doc, quote, paragraph);
+    if (m) this.setSelection({ para: m.para, offset: m.from }, { para: m.para, offset: m.to }, { scroll: true });
+    else if (paragraph) {
+      const p = [...paragraphs(this.doc.body.blocks)][paragraph - 1];
+      if (p) this.setSelection(...this.paragraphRange({ para: p.id, offset: 0 }), { scroll: true });
+    }
+    return !!m;
+  }
+
+  /** Write `text` at a quote as tracked changes by `author` (default: the author option), as one undo step. */
+  suggest(change: { quote: string; text: string; mode?: 'replace' | 'insert_after'; paragraph?: number; author?: string }): 'replaced' | 'inserted' | 'not_found' | 'refused' {
+    if (!this.isEditable() || !this.doc) return 'refused';
+    const m = findQuote(this.doc, change.quote, change.paragraph);
+    if (!m) return 'not_found';
+    const after = change.mode === 'insert_after';
+    const author = change.author ?? this.options.author ?? 'Author';
+    const from = after ? m.to : m.from;
+    const text = after ? ' ' + change.text : change.text;
+    this.apply(trackedReplace(this.doc, m.para, from, m.to, text, author), { label: 'Suggest' });
+    return after ? 'inserted' : 'replaced';
   }
 
   private afterChange(changes: Change[], caret: Pos | undefined, opts: ApplyOpts = {}): void {

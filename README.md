@@ -35,7 +35,7 @@ one web component (`<snx-office>`) plus a small JS API. Files never leave the br
   - Tables: insert, rows/cols, merge/split, column resize.
   - Images, links, page breaks, clipboard (plain/HTML/internal), find & replace, format painter, undo/redo.
   - Ruler with draggable indents, page setup dialog, header/footer editing, navigation pane, word count.
-- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all.
+- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all. A host can write a tracked replacement or insertion at a quoted passage: `(editor as DocxEditor).suggest({ quote, text, mode, paragraph, author })`, select one with `showQuote(quote, paragraph)`, and highlight passages without writing to the file: `editor.review.setMarks([{ id, quote, paragraph, color }])`, then `editor.review.showMark(id)` draws one stronger and scrolls to it, and `editor.review.onMarkClick = (id) => …` hears a click in one. With `track` on, typing, Backspace, Delete, typing over a selection, Replace and a one-paragraph paste are written as tracked changes by `author`; Enter, joining paragraphs, tabs, formatting and tables are not tracked yet.
 - **Output:** save DOCX (unknown XML preserved, untouched parts byte-identical), export PDF (offline, via pdf-lib, with real selectable text and vector borders), HTML and TXT, print (mixed portrait/landscape sections keep their paper size).
 
 ### PDF
@@ -53,17 +53,23 @@ one web component (`<snx-office>`) plus a small JS API. Files never leave the br
 ## Usage
 
 ```bash
-npm install @shipthisinc/snx-office
+npm install @shipthisco/snx-office
 ```
 
-Inside Shipthis the same package is also on GitHub Packages as `@shipthisco/snx-office`.
+The package is on GitHub Packages, so point the `@shipthisco` scope at it in `.npmrc` first. GitHub asks for a
+token with `read:packages` even for public packages:
+
+```
+@shipthisco:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
 
 ### Web component
 
 ```html
 <snx-office src="/files/invoice.docx" mode="edit" style="display:block;height:80vh"></snx-office>
 <script type="module">
-  import { defineSnxOffice } from '@shipthisinc/snx-office';
+  import { defineSnxOffice } from '@shipthisco/snx-office';
   defineSnxOffice(); // registers <snx-office>
 </script>
 ```
@@ -77,6 +83,7 @@ Inside Shipthis the same package is also on GitHub Packages as `@shipthisco/snx-
 | `mode` | `edit` (default) or `view`; can be changed at any time. |
 | `.t` | Translation function, see [i18n](#i18n). Set it before `.data`/`src`. |
 | `.author` | Name used for comments and annotations. |
+| `.track` | Word files: typing and deleting are written as tracked changes by `.author`. Set it before `.data`. |
 | `.editor` | The live `OfficeEditor` (see below), or `null`. |
 | `.save()` | `Promise<Uint8Array \| null>` in the native format. |
 
@@ -94,7 +101,7 @@ Give the element a height (it fills it; the editors scroll internally).
 ### JS API
 
 ```ts
-import { openDocument, MIME, type OfficeEditor } from '@shipthisinc/snx-office';
+import { openDocument, MIME, type OfficeEditor } from '@shipthisco/snx-office';
 
 const editor: OfficeEditor = await openDocument(containerEl, bytes, { fileName: 'report.xlsx', mode: 'edit', t, author: 'Ana' });
 editor.on('change', ({ dirty }) => …);
@@ -148,7 +155,7 @@ dependency pre-bundling), copy `dist/assets/` to a public folder and tell the li
 **before the first PDF is opened**:
 
 ```ts
-import { setAssetBaseUrl } from '@shipthisinc/snx-office';
+import { setAssetBaseUrl } from '@shipthisco/snx-office';
 setAssetBaseUrl('/assets/snx-office/');   // must end up serving dist/assets/* at this path
 ```
 
@@ -161,7 +168,7 @@ Notes for hosts:
 
 1. **Serve the assets.** In `angular.json`, under `architect.build.options.assets`:
    ```json
-   { "glob": "**/*", "input": "node_modules/@shipthisinc/snx-office/dist/assets", "output": "assets/snx-office" }
+   { "glob": "**/*", "input": "node_modules/@shipthisco/snx-office/dist/assets", "output": "assets/snx-office" }
    ```
 2. **Write a wrapper component.** Register the element once, use `CUSTOM_ELEMENTS_SCHEMA`, and pass the bytes of the signed URL:
 
@@ -170,7 +177,7 @@ Notes for hosts:
 import { Component, CUSTOM_ELEMENTS_SCHEMA, ElementRef, EventEmitter, Input, OnChanges, Output, SimpleChanges, ViewChild, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { defineSnxOffice, setAssetBaseUrl, type SnxOfficeElement } from '@shipthisinc/snx-office';
+import { defineSnxOffice, setAssetBaseUrl, type SnxOfficeElement } from '@shipthisco/snx-office';
 
 setAssetBaseUrl('/assets/snx-office/');
 defineSnxOffice();

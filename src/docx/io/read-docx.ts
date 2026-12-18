@@ -2,7 +2,7 @@
 import type { DocxDocument, HeaderFooter, Relationship } from '../model/types';
 import { OpcPackage, relsPathFor, resolveTarget } from '../../core/zip';
 import { buildIndex, defaultSection, emptyIndex, newId } from '../model/document';
-import { kid, scanXml } from './xml-scan';
+import { kid, kids, scanXml } from './xml-scan';
 import { readBlocks, readSectionIn, type ReadCtx } from './read-content';
 import { readNumbering, readRels, readSettings, readStyles, readTheme, rootOpenTag } from './read-parts';
 import { readComments, readNotes } from './read-notes';
@@ -100,8 +100,15 @@ export function readPackage(pkg: OpcPackage): DocxDocument {
     listVersion: 0,
     dirtyParts: new Set(),
     maxDocPrId: ctx.maxDocPr,
+    maxRevisionId: 0,
     index: emptyIndex(),
   };
+  const open = [root];
+  for (let el = open.pop(); el; el = open.pop()) {
+    const id = Number(el.attrs['w:id']);
+    if (id > doc.maxRevisionId) doc.maxRevisionId = id;
+    for (const c of kids(el)) open.push(c);
+  }
   const comments = readComments(pkg, mainPart, docRels, ctx);
   if (comments?.length) doc.comments = comments;
   const footnotes = readNotes(pkg, mainPart, docRels, ctx, 'footnotes');
