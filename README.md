@@ -53,15 +53,17 @@ one web component (`<snx-office>`) plus a small JS API. Files never leave the br
 ## Usage
 
 ```bash
-npm install @shipthisco/snx-office
+npm install @shipthisinc/snx-office
 ```
+
+Inside Shipthis the same package is also on GitHub Packages as `@shipthisco/snx-office`.
 
 ### Web component
 
 ```html
 <snx-office src="/files/invoice.docx" mode="edit" style="display:block;height:80vh"></snx-office>
 <script type="module">
-  import { defineSnxOffice } from '@shipthisco/snx-office';
+  import { defineSnxOffice } from '@shipthisinc/snx-office';
   defineSnxOffice(); // registers <snx-office>
 </script>
 ```
@@ -92,7 +94,7 @@ Give the element a height (it fills it; the editors scroll internally).
 ### JS API
 
 ```ts
-import { openDocument, MIME, type OfficeEditor } from '@shipthisco/snx-office';
+import { openDocument, MIME, type OfficeEditor } from '@shipthisinc/snx-office';
 
 const editor: OfficeEditor = await openDocument(containerEl, bytes, { fileName: 'report.xlsx', mode: 'edit', t, author: 'Ana' });
 editor.on('change', ({ dirty }) => …);
@@ -146,7 +148,7 @@ dependency pre-bundling), copy `dist/assets/` to a public folder and tell the li
 **before the first PDF is opened**:
 
 ```ts
-import { setAssetBaseUrl } from '@shipthisco/snx-office';
+import { setAssetBaseUrl } from '@shipthisinc/snx-office';
 setAssetBaseUrl('/assets/snx-office/');   // must end up serving dist/assets/* at this path
 ```
 
@@ -159,7 +161,7 @@ Notes for hosts:
 
 1. **Serve the assets.** In `angular.json`, under `architect.build.options.assets`:
    ```json
-   { "glob": "**/*", "input": "node_modules/@shipthisco/snx-office/dist/assets", "output": "assets/snx-office" }
+   { "glob": "**/*", "input": "node_modules/@shipthisinc/snx-office/dist/assets", "output": "assets/snx-office" }
    ```
 2. **Write a wrapper component.** Register the element once, use `CUSTOM_ELEMENTS_SCHEMA`, and pass the bytes of the signed URL:
 
@@ -168,7 +170,7 @@ Notes for hosts:
 import { Component, CUSTOM_ELEMENTS_SCHEMA, ElementRef, EventEmitter, Input, OnChanges, Output, SimpleChanges, ViewChild, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { defineSnxOffice, setAssetBaseUrl, type SnxOfficeElement } from '@shipthisco/snx-office';
+import { defineSnxOffice, setAssetBaseUrl, type SnxOfficeElement } from '@shipthisinc/snx-office';
 
 setAssetBaseUrl('/assets/snx-office/');
 defineSnxOffice();

@@ -1,5 +1,5 @@
 name: Publish package
-# Publishes @shipthisco/snx-office to GitHub Packages and npmjs.com when a v* tag is pushed.
+# Publishes snx-office to GitHub Packages and npmjs.com when a v* tag is pushed.
 on:
   push:
     tags: ['v*']
@@ -10,7 +10,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        registry: ['https://npm.pkg.github.com', 'https://registry.npmjs.org']
+        # GitHub Packages needs the GitHub org as the scope; on npmjs.com the org is shipthisinc
+        include:
+          - registry: https://npm.pkg.github.com
+            scope: '@shipthisco'
+          - registry: https://registry.npmjs.org
+            scope: '@shipthisinc'
     permissions:
       contents: read
       packages: write
@@ -21,7 +26,7 @@ jobs:
         with:
           node-version: 24
           registry-url: ${{ matrix.registry }}
-          scope: '@shipthisco'
+          scope: ${{ matrix.scope }}
           cache: npm
       - run: npm ci
       - uses: actions/setup-python@v5
@@ -35,10 +40,11 @@ jobs:
       - name: Tag matches package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm pkg set name=${{ matrix.scope }}/snx-office
       - if: matrix.registry == 'https://npm.pkg.github.com'
         run: npm publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # npmjs.com signs in by OIDC trusted publishing (needs npm 11.5.1+), so it takes no token
+      # npmjs.com uses OIDC trusted publishing (npm 11.5.1+), so no token is set
       - if: matrix.registry == 'https://registry.npmjs.org'
         run: npm publish
