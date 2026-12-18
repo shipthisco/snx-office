@@ -53,7 +53,15 @@ one web component (`<snx-office>`) plus a small JS API. Files never leave the br
 ## Usage
 
 ```bash
-npm install @shipthisco/snx-office   # (private package; or build from this repo: npm run build)
+npm install @shipthisco/snx-office
+```
+
+The package is on GitHub Packages, so point the `@shipthisco` scope at it in `.npmrc` first. GitHub asks for a
+token with `read:packages` even for public packages:
+
+```
+@shipthisco:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
 ```
 
 ### Web component
@@ -357,7 +365,7 @@ An honest list of what is still missing or approximate, as of the last QA round.
 
 ## Licensing
 
-snx-office is Shipthis proprietary code. It was written from scratch. The ONLYOFFICE sources (AGPL-3.0) were
+snx-office is Shipthis proprietary code, see [LICENSE](LICENSE). It was written from scratch. The ONLYOFFICE sources (AGPL-3.0) were
 read only to understand architectural approaches. **No ONLYOFFICE code was copied or paraphrased.**
 
 Runtime dependencies, all permissive:
