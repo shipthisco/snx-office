@@ -262,7 +262,7 @@ function finishLine(
     const rtl = level % 2 === 1;
     const isText = t.kind === 'text' || t.kind === 'space';
     const ws_ = isText && k >= justifyFrom && k < lastContent ? wordSpacing : 0;
-    if (isText && cur && cur.kind === 'text' && curLevel === level && cur.font === t.font && cur.run === t.run && cur.href === t.href && cur.rev === t.rev && cur.note === t.note && cur.shift === t.shift && cur.wordSpacing === ws_ && Math.abs(rtl ? x + w - cur.x : cur.x + cur.w - x) < 0.01) {
+    if (isText && cur && cur.kind === 'text' && curLevel === level && cur.font === t.font && cur.run === t.run && cur.href === t.href && cur.rev === t.rev && cur.theirs === t.theirs && cur.note === t.note && cur.shift === t.shift && cur.wordSpacing === ws_ && Math.abs(rtl ? x + w - cur.x : cur.x + cur.w - x) < 0.01) {
       cur.text += t.text;
       cur.w += w;
       cur.end = t.end;
@@ -280,6 +280,7 @@ function finishLine(
     if (t.pageField) f.pageField = t.pageField;
     if (t.href !== undefined) f.href = t.href;
     if (t.rev) f.rev = t.rev;
+    if (t.theirs !== undefined) f.theirs = t.theirs;
     if (t.note) f.note = t.note;
     if (t.leader && t.leader !== 'none') f.leader = t.leader;
     if (t.kind === 'break') f.w = 0;

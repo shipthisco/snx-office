@@ -58,6 +58,8 @@ export interface Frag {
   href?: string;
   /** Tracked change. */
   rev?: 'ins' | 'del';
+  /** The change is by someone other than the author whose edits are tracked. */
+  theirs?: boolean;
   /** Footnote/endnote reference ('f:<id>' / 'e:<id>'). */
   note?: string;
   /** Tab leader character. */

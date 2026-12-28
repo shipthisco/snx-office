@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
+import { unzipSync } from 'fflate';
 import { FixedMeasurer } from '../layout';
 import { readDocx, writeDocx } from '../io';
 import { pythonDocxOpens, writeScratch } from '../io/test-util';
-import { getContainer, paragraphText, paragraphs, plainText, sections, type Paragraph } from '../model';
+import { applyOps, getContainer, paragraphLength, paragraphText, paragraphs, plainText, sections, type Paragraph, type WrapperInline } from '../model';
 import { docWith, para, words } from '../layout/test-doc';
 import * as A from './actions';
 import { DocxEditor } from './editor';
@@ -14,6 +15,7 @@ import { outline, countStats } from './nav-pane';
 import { exportPdf } from '../render/pdf-export';
 import { findQuote } from '../render/find';
 import { OpcPackage } from '../../core/zip';
+import type { EditorOptions } from '../../core/types';
 
 function mount(): HTMLElement {
   const host = document.createElement('div');
@@ -26,11 +28,11 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-function editor(opts: { track?: boolean; author?: string } = {}): DocxEditor {
+function editor(opts: EditorOptions = {}): DocxEditor {
   return new DocxEditor(mount(), { measurer: new FixedMeasurer(0.5), ...opts });
 }
 
-async function loaded(bytes: Uint8Array, opts: { track?: boolean; author?: string } = {}): Promise<DocxEditor> {
+async function loaded(bytes: Uint8Array, opts: EditorOptions = {}): Promise<DocxEditor> {
   const ed = editor(opts);
   await ed.load(bytes);
   ed.engine!.layoutAll();
@@ -39,6 +41,13 @@ async function loaded(bytes: Uint8Array, opts: { track?: boolean; author?: strin
 
 const bodyParas = (ed: DocxEditor): Paragraph[] => [...paragraphs(ed.doc!.body.blocks)];
 const find = (ed: DocxEditor, text: string): Paragraph => bodyParas(ed).find((p) => paragraphText(p).includes(text))!;
+const texts = (ed: DocxEditor, cls: string) => [...ed.host.querySelectorAll(cls)].map((el) => el.textContent);
+
+async function tracking(): Promise<{ ed: DocxEditor; p: Paragraph; at: (text: string) => number; xml: () => Promise<string> }> {
+  const ed = await loaded(reviewDocx(), { track: true, author: 'Shipthis' });
+  const p = find(ed, 'Payment within');
+  return { ed, p, at: (text) => paragraphText(p).indexOf(text), xml: async () => readDocx(await ed.save()).pkg.text('word/document.xml')! };
+}
 // 1x1 white PNG.
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMB/axD8C4AAAAASUVORK5CYII='), (c) => c.charCodeAt(0));
 
@@ -498,12 +507,6 @@ describe('export', () => {
 });
 
 describe('tracked typing inside a paragraph', () => {
-  async function tracking(): Promise<{ ed: DocxEditor; p: Paragraph; at: (text: string) => number; xml: () => Promise<string> }> {
-    const ed = await loaded(reviewDocx(), { track: true, author: 'Shipthis' });
-    const p = find(ed, 'Payment within');
-    return { ed, p, at: (text) => paragraphText(p).indexOf(text), xml: async () => readDocx(await ed.save()).pkg.text('word/document.xml')! };
-  }
-
   it('typed text grows one insertion, and Backspace takes our own text back without striking it', async () => {
     const { ed, p, at, xml } = await tracking();
     const before = countRevisions(ed.doc!);
@@ -588,7 +591,9 @@ describe('tracked typing inside a paragraph', () => {
     expect(countRevisions(ed.doc!)).toBe(before + 2);
     expect(paragraphText(p)).toContain('within 30 days45 days');
     ed.setSelection({ para: p.id, offset: at('Payment') });
+    ed.doc!.trackAs = undefined;
     ed.tools.insertPageNumber('cursor', false);
+    ed.doc!.trackAs = 'Shipthis';
     (p.inlines.find((i) => i.type === 'field') as { attrs?: string }).attrs = ' w:fldLock="true"';
     A.backspace(ed, false);
     const saved = await xml();
@@ -599,14 +604,52 @@ describe('tracked typing inside a paragraph', () => {
     ed.destroy();
   });
 
-  it('a paste that plain text cannot carry goes in whole, and the struck selection keeps its replacement', async () => {
-    const { ed, p, at } = await tracking();
+  it('Enter, Tab and pasted paragraphs are lines and tabs inside one insertion; no paragraph is added', async () => {
+    const { ed, p, at, xml } = await tracking();
     const before = countRevisions(ed.doc!);
-    ed.setSelection({ para: p.id, offset: at('30') }, { para: p.id, offset: at('30') + 2 });
-    const number = { type: 'field', simple: true, instr: ' PAGE ', props: {}, result: [{ type: 'text', props: {}, text: '12' }] };
-    ed.input.pasteData({ json: JSON.stringify({ v: 1, blocks: [{ type: 'p', id: 'pasted', props: {}, inlines: [number], rev: 0 }] }) });
-    expect(p.inlines.some((i) => i.type === 'field')).toBe(true);
+    const count = bodyParas(ed).length;
+    ed.setSelection({ para: p.id, offset: at('30') });
+    A.enter(ed);
+    A.typeText(ed, 'a');
+    A.tab(ed, false);
+    ed.input.pasteData({ text: 'first\r\nsecond', html: '<p><b>first</b></p><p>second</p>' });
+    expect(bodyParas(ed).length).toBe(count);
     expect(countRevisions(ed.doc!)).toBe(before + 1);
+    expect(await xml()).toMatch(
+      /<w:ins [^>]+><w:r><w:br\/><\/w:r><w:r><w:t>a<\/w:t><\/w:r><w:r><w:tab\/><\/w:r><w:r><w:t>first<\/w:t><\/w:r><w:r><w:br\/><\/w:r><w:r><w:t>second<\/w:t><\/w:r><\/w:ins>/
+    );
+    expect(pythonDocxOpens(await ed.save(), 'tracked-lines.docx')).not.toBe('');
+    ed.setSelection({ para: p.id, offset: at('second') });
+    A.backspace(ed, false);
+    expect(paragraphText(p)).toContain('a\tfirstsecond30');
+    ed.destroy();
+  });
+
+  it('takes back an edit that would not show as a tracked change, and reports it', async () => {
+    const { ed, p } = await tracking();
+    // Written out from the model from the start, so two saves can be compared.
+    ed.doc!.dirtyParts.add(ed.doc!.mainPart);
+    const before = unzipSync(await ed.save());
+    let refused = 0;
+    ed.on('refused', () => refused++);
+    ed.setSelection({ para: p.id, offset: 0 }, { para: p.id, offset: 7 });
+    A.toggle(ed, 'b');
+    A.toggleList(ed, 'bullet');
+    A.insertTableAt(ed, 2, 2);
+    await A.insertImageFile(ed, new Blob([PNG], { type: 'image/png' }));
+    ed.input.pasteData({ html: '<img src="data:image/png;base64,AAAA">' });
+    // Joining the paragraph to the one above, or to the one below.
+    ed.setSelection({ para: p.id, offset: 0 });
+    A.backspace(ed, false);
+    ed.setSelection({ para: p.id, offset: paragraphLength(p) });
+    A.del(ed, false);
+    ed.tools.editHeaderFooter('header');
+    ed.formatBar.openLinkDialog();
+    expect(refused).toBe(9);
+    // Nothing of the list, the picture or the header is left behind in the file either.
+    expect(unzipSync(await ed.save())).toEqual(before);
+    expect(ed.isDirty()).toBe(false);
+    expect(ed.undoManager.canUndo()).toBe(false);
     ed.destroy();
   });
 
@@ -623,6 +666,61 @@ describe('tracked typing inside a paragraph', () => {
     A.backspace(ed, false);
     expect(countRevisions(ed.doc!)).toBe(before);
     expect(paragraphText(p)).toMatch(/^Pament/);
+    ed.destroy();
+  });
+
+  it('shows the changes of others apart from the author\'s own, and all alike where nothing is tracked', async () => {
+    const { ed, p } = await tracking();
+    ed.setSelection({ para: p.id, offset: 0 });
+    A.typeText(ed, 'Net');
+    expect(texts(ed, '.snx-docx-theirs')).toEqual(['quickly', 'slowly']);
+    expect(texts(ed, '.snx-docx-ins:not(.snx-docx-theirs)')).toEqual(['Net']);
+    // A content control names no author of its own: in our insertion it is ours.
+    const ins = p.inlines.find((i) => i.type === 'wrap' && i.tag === 'w:ins') as WrapperInline;
+    const control: WrapperInline = { type: 'wrap', tag: 'w:sdt', before: '<w:sdt><w:sdtContent>', after: '</w:sdtContent></w:sdt>', children: ins.children };
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [{ ...ins, children: [control] }] }]).changes);
+    expect(texts(ed, '.snx-docx-ins:not(.snx-docx-theirs)')).toEqual(['Net']);
+    ed.destroy();
+    const plain = await loaded(reviewDocx());
+    expect(texts(plain, '.snx-docx-ins, .snx-docx-del')).toEqual(['quickly', 'slowly']);
+    expect(texts(plain, '.snx-docx-theirs')).toEqual([]);
+    plain.destroy();
+  });
+});
+
+describe('a host with its own toolbar', () => {
+  it('shows the pages alone, says which page is in view and turns to one', async () => {
+    const ed = editor({ hideToolbar: true });
+    const seen: { page: number; pages: number }[] = [];
+    ed.on('page', (e) => seen.push(e));
+    await ed.load(reviewDocx());
+    ed.engine!.layoutAll();
+    await new Promise((done) => setTimeout(done, 30));
+    const pages = ed.engine!.pages.length;
+    expect(pages).toBeGreaterThan(1);
+    expect(seen.at(-1)).toEqual({ page: 1, pages });
+    ed.goToPage(2);
+    expect(seen.at(-1)).toEqual({ page: 2, pages });
+    const told = seen.length;
+    ed.view!.renderVisible();
+    expect(seen.length).toBe(told);
+    expect(ed.host.querySelector('.snx-toolbar, [data-testid="docx-status"]')).toBeNull();
+    expect(ed.host.querySelector<HTMLElement>('[data-testid="docx-ruler"]')!.hidden).toBe(true);
+    ed.destroy();
+  });
+
+  it('leaves the keys for saving and zooming to the host', async () => {
+    const ed = editor({ hideToolbar: true });
+    await ed.load(reviewDocx());
+    const zoom = ed.getZoom();
+    let saves = 0;
+    ed.on('save', () => saves++);
+    const taken = ['s', '=', '-', 'b'].filter((key) => {
+      const e = new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true });
+      return !ed.input.ta.dispatchEvent(e);
+    });
+    await new Promise((done) => setTimeout(done));
+    expect([taken, saves, ed.getZoom()]).toEqual([['b'], 0, zoom]);
     ed.destroy();
   });
 });

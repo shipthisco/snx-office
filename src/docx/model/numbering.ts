@@ -6,7 +6,7 @@ import type { AbstractNum, Block, DocxDocument, Num, NumLevel, Numbering, Paragr
 import type { StyleResolver } from './styles';
 
 export function emptyNumbering(): Numbering {
-  return { abstracts: new Map(), nums: new Map(), dirty: false };
+  return { abstracts: new Map(), nums: new Map() };
 }
 
 /** The effective level definition for numId/ilvl, honouring lvlOverride/lvl. */
@@ -286,7 +286,6 @@ export function createAbstractNum(numbering: Numbering, kind: 'bullet' | 'decima
   }
   const abs: AbstractNum = { id, levels, multiLevelType: 'hybridMultilevel', nsid: nsid(), dirty: true };
   numbering.abstracts.set(id, abs);
-  numbering.dirty = true;
   return id;
 }
 
@@ -299,7 +298,6 @@ export function createNum(numbering: Numbering, abstractNumId: number, start?: n
     overrides: start != null ? [{ ilvl: 0, startOverride: start }] : [],
     dirty: true,
   });
-  numbering.dirty = true;
   return numId;
 }
 

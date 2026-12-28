@@ -45,7 +45,7 @@ export function combine(...rs: (EditResult | null | undefined)[]): EditResult {
     for (const c of r.changes) changes.push(c);
     if (r.caret) caret = r.caret;
   }
-  return { inverse, changes, caret };
+  return { inverse, changes, caret, tracked: rs.every((r) => !r || r.tracked || !r.inverse.length) };
 }
 
 export const isEmptyResult = (r: EditResult): boolean => r.inverse.length === 0;
@@ -72,8 +72,7 @@ export function typingProps(doc: DocxDocument, pos: Pos, pending?: Patch<RunProp
 export function typeText(doc: DocxDocument, s: Sel, text: string, pending?: Patch<RunProps> | null): EditResult {
   const { r, pos } = clearSel(doc, s);
   if (!text) return combine(r, { inverse: [], changes: [], caret: pos });
-  const props = typingProps(doc, pos, pending);
-  return combine(r, doc.trackAs ? trackedReplace(doc, pos.para, pos.offset, pos.offset, text, doc.trackAs, props) : insertText(doc, pos, text, props));
+  return combine(r, replaceRange(doc, pos.para, pos.offset, pos.offset, text, typingProps(doc, pos, pending)));
 }
 
 function isListPara(res: StyleResolver, p: Paragraph): boolean {
@@ -134,6 +133,8 @@ export function deleteForward(doc: DocxDocument, s: Sel, word = false): EditResu
 
 /** Enter: split; on an empty list item, leave the list instead. */
 export function enter(doc: DocxDocument, res: StyleResolver, s: Sel): EditResult {
+  // ponytail: tracked, Enter starts a new line inside the paragraph; a tracked paragraph mark if clauses must be split.
+  if (doc.trackAs) return typeText(doc, s, '\n');
   const { r, pos } = clearSel(doc, s);
   const p = getParagraph(doc, pos.para);
   if (paragraphLength(p) === 0 && isListPara(res, p)) {
@@ -143,6 +144,7 @@ export function enter(doc: DocxDocument, res: StyleResolver, s: Sel): EditResult
 }
 
 export function insertBreakAt(doc: DocxDocument, s: Sel, kind: 'tab' | 'line' | 'page' | 'column'): EditResult {
+  if (doc.trackAs && (kind === 'tab' || kind === 'line')) return typeText(doc, s, kind === 'tab' ? '\t' : '\n');
   const { r, pos } = clearSel(doc, s);
   return combine(r, insertBreak(doc, pos, kind));
 }
@@ -222,10 +224,9 @@ export function setParaSpacing(doc: DocxDocument, s: Sel, which: 'before' | 'aft
 }
 
 /** Replace a range of one paragraph with text, keeping the formatting of the first replaced character. */
-export function replaceRange(doc: DocxDocument, para: string, from: number, to: number, text: string): EditResult {
-  if (doc.trackAs) return trackedReplace(doc, para, from, to, text, doc.trackAs);
-  const p = getParagraph(doc, para);
-  const props = propsAt(p.inlines, Math.min(from + 1, to));
+export function replaceRange(doc: DocxDocument, para: string, from: number, to: number, text: string, typed?: RunProps): EditResult {
+  if (doc.trackAs) return trackedReplace(doc, para, from, to, text, doc.trackAs, typed);
+  const props = typed ?? propsAt(getParagraph(doc, para).inlines, Math.min(from + 1, to));
   const d = deleteRange(doc, { para, offset: from }, { para, offset: to });
   if (!text) return d;
   return combine(d, insertText(doc, { para, offset: from }, text, props));

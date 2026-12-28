@@ -203,6 +203,37 @@ describe('DocxEditor', () => {
     expect(last.inlines.every((i) => i.type !== 'text' || !i.props.b)).toBe(true);
   });
 
+  it('is unsaved only while the text differs from the file as opened or last saved', async () => {
+    const ed = editor();
+    ed.setDocument(docWith([para('Hello')]));
+    const p = paras(ed)[0];
+    const told: boolean[] = [];
+    ed.on('change', (e) => told.push(e.dirty));
+    const now = (): unknown[] => [paragraphText(p), ed.isDirty(), told.at(-1)];
+    key(ed, 'End');
+    type(ed, 'big');
+    expect(now()).toEqual(['Hellobig', true, true]);
+    ed.undo();
+    expect(now()).toEqual(['Hello', false, false]);
+    ed.redo();
+    await ed.save();
+    expect(now()).toEqual(['Hellobig', false, false]);
+    // Typed right after the save, it is a step of its own.
+    type(ed, 'ger');
+    expect(now()).toEqual(['Hellobigger', true, true]);
+    ed.undo();
+    expect(now()).toEqual(['Hellobig', false, false]);
+    ed.undo();
+    expect(now()).toEqual(['Hello', true, true]);
+    ed.redo();
+    expect(now()).toEqual(['Hellobig', false, false]);
+    // No undo leads back to the saved text any more.
+    ed.undo();
+    type(ed, 'new');
+    ed.undo();
+    expect(now()).toEqual(['Hello', true, true]);
+  });
+
   it('view mode refuses edits but allows selection; vertical moves keep the goal column', () => {
     const ed = editor('view');
     ed.setDocument(docWith([para(words(60)), para('short'), para(words(30))]));

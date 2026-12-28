@@ -35,7 +35,7 @@ one web component (`<snx-office>`) plus a small JS API. Files never leave the br
   - Tables: insert, rows/cols, merge/split, column resize.
   - Images, links, page breaks, clipboard (plain/HTML/internal), find & replace, format painter, undo/redo.
   - Ruler with draggable indents, page setup dialog, header/footer editing, navigation pane, word count.
-- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all. A host can write a tracked replacement or insertion at a quoted passage: `(editor as DocxEditor).suggest({ quote, text, mode, paragraph, author })`, select one with `showQuote(quote, paragraph)`, and highlight passages without writing to the file: `editor.review.setMarks([{ id, quote, paragraph, color }])`, then `editor.review.showMark(id)` draws one stronger and scrolls to it, and `editor.review.onMarkClick = (id) => …` hears a click in one. With `track` on, typing, Backspace, Delete, typing over a selection, Replace and a one-paragraph paste are written as tracked changes by `author`; Enter, joining paragraphs, tabs, formatting and tables are not tracked yet.
+- **Review:** comments shown as balloons (read-only), tracked changes shown with accept-all / reject-all. A host can write a tracked replacement or insertion at a quoted passage: `(editor as DocxEditor).suggest({ quote, text, mode, paragraph, author })`, select one with `showQuote(quote, paragraph)`, and highlight passages without writing to the file: `editor.review.setMarks([{ id, quote, paragraph, color }])`, then `editor.review.showMark(id)` draws one stronger and scrolls to it, and `editor.review.onMarkClick = (id) => …` hears a click in one. With `track` on, every edit of the text is a tracked change by `author`, and changes by others are drawn in purple. Enter starts a new line inside the paragraph and a paste is its plain text; joining paragraphs, formatting, tables, pictures and links are refused (`snx-refused`).
 - **Output:** save DOCX (unknown XML preserved, untouched parts byte-identical), export PDF (offline, via pdf-lib, with real selectable text and vector borders), HTML and TXT, print (mixed portrait/landscape sections keep their paper size).
 
 ### PDF
@@ -75,7 +75,8 @@ npm install @shipthisco/snx-office   # (private package; or build from this repo
 | `mode` | `edit` (default) or `view`; can be changed at any time. |
 | `.t` | Translation function, see [i18n](#i18n). Set it before `.data`/`src`. |
 | `.author` | Name used for comments and annotations. |
-| `.track` | Word files: typing and deleting are written as tracked changes by `.author`. Set it before `.data`. |
+| `.track` | Word files: every edit is a tracked change by `.author`; one that cannot be tracked is refused. Set it before `.data`. |
+| `.hideToolbar` | The host has its own toolbar: the built-in one is left out, with a Word file's ruler and status bar, and Ctrl+S, Ctrl+plus and Ctrl+minus are left to the host. Set it before `.data`. |
 | `.editor` | The live `OfficeEditor` (see below), or `null`. |
 | `.save()` | `Promise<Uint8Array \| null>` in the native format. |
 
@@ -84,9 +85,11 @@ Events (DOM `CustomEvent`s on the element):
 | Event | `detail` |
 |---|---|
 | `snx-ready` | `{ kind }` — first screen painted |
-| `snx-change` | `{ dirty }` |
+| `snx-change` | `{ dirty }`; in Word files `false` again once an undo comes back to the text opened or last saved |
 | `snx-save` | `{ bytes, mime, fileName }` |
 | `snx-error` | `{ message, cause? }` |
+| `snx-page` | `{ page, pages }`, Word files: the page in view (1-based) and the number of pages, on opening and when one of them changes |
+| `snx-refused` | `{}`, Word files with `.track`: an edit was not made, because it could not be tracked |
 
 Give the element a height (it fills it; the editors scroll internally).
 

@@ -5,6 +5,7 @@
 import { h } from '../../core/dom';
 import type { EditResult, Section } from '../model';
 import { pageGeometry, sections, setSectionProps, topLevel } from '../model';
+import { combine } from './commands';
 import type { DocxEditor } from './editor';
 import { partOf } from '../layout';
 
@@ -17,17 +18,6 @@ export const PAPER: { id: string; label: string; w: number; h: number }[] = [
   { id: 'executive', label: 'Executive (7.25 × 10.5 in)', w: 10440, h: 15120 },
   { id: 'tabloid', label: 'Tabloid (11 × 17 in)', w: 15840, h: 24480 },
 ];
-
-/** Combine several applied edits into one undoable result (inverses run in reverse order). */
-export function combine(rs: EditResult[]): EditResult {
-  const out: EditResult = { inverse: [], changes: [] };
-  for (let k = rs.length - 1; k >= 0; k--) out.inverse.push(...rs[k].inverse);
-  for (const r of rs) {
-    out.changes.push(...r.changes);
-    if (r.caret) out.caret = r.caret;
-  }
-  return out;
-}
 
 /** Section index of the caret (body: from its top-level block; header/footer: the caret page's section). */
 export function caretSection(ed: DocxEditor): number {
@@ -80,7 +70,7 @@ export function applySetup(ed: DocxEditor, setup: PageSetup, all: boolean): bool
     else if (s.titlePg) patch.titlePg = false;
     rs.push(setSectionProps(doc, i, patch));
   }
-  return ed.apply(combine(rs), { label: 'Page setup', caret: ed.sel?.focus });
+  return ed.apply(combine(...rs), { label: 'Page setup', caret: ed.sel?.focus });
 }
 
 // ------------------------------------------------------------------ dialog

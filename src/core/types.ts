@@ -13,11 +13,11 @@ export interface EditorOptions {
   fileName?: string;
   /** Translate a user-facing English sentence. Default: identity. */
   t?: (english: string) => string;
-  /** Hide the built-in toolbar (host renders its own). */
+  /** The host renders its own toolbar: hide the built-in one, and a Word file's ruler and status bar. */
   hideToolbar?: boolean;
   /** Author name used for comments/annotations/track changes. */
   author?: string;
-  /** Word files: typing and deleting are written as tracked changes by `author`. */
+  /** Word files: every edit is a tracked change by `author`; one that cannot be is refused (see `refused`). */
   track?: boolean;
 }
 
@@ -27,6 +27,10 @@ export interface EditorEvents {
   error: { message: string; cause?: unknown };
   save: { bytes: Uint8Array; mime: string; fileName: string };
   selectionchange: Record<string, unknown>;
+  /** Word files: the page in view (1-based) and the number of pages: at once, and whenever one of them changes. */
+  page: { page: number; pages: number };
+  /** Word files with `track`: an edit was not made, because it could not be tracked. */
+  refused: Record<string, never>;
 }
 
 export interface OfficeEditor {
@@ -46,7 +50,7 @@ export interface OfficeEditor {
   setZoom(zoom: number): void;
   getZoom(): number;
   find(query: string, opts?: { caseSensitive?: boolean; wholeWord?: boolean }): number;
-  /** Scroll to a 1-based page, where the format has pages (PDF). */
+  /** Scroll to a 1-based page, where the format has pages (PDF, Word). */
   goToPage?(page: number): void;
   destroy(): void;
   on<K extends keyof EditorEvents>(type: K, fn: (e: EditorEvents[K]) => void): () => void;

@@ -23,6 +23,7 @@
 .snx-docx-link { cursor: pointer; }
 .snx-docx-ins { text-decoration-line: underline !important; text-decoration-color: #1d7a3a !important; color: #1d7a3a !important; }
 .snx-docx-del { text-decoration-line: line-through !important; text-decoration-color: #b42318 !important; color: #b42318 !important; }
+.snx-docx-theirs { text-decoration-color: #6941c6 !important; color: #6941c6 !important; }
 .snx-docx-hl { position: absolute; background: rgba(250, 204, 21, 0.45); mix-blend-mode: multiply; }
 .snx-docx-hl.current { background: rgba(249, 115, 22, 0.55); }
 .snx-docx-sel { position: absolute; background: var(--snx-selection); }

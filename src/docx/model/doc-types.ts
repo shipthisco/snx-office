@@ -129,7 +129,6 @@ export interface Numbering {
   /** Raw children we do not model: before the abstract definitions (numPicBullet) and after the nums. */
   extrasRaw?: string;
   tailRaw?: string;
-  dirty: boolean;
 }
 
 export interface Theme {
@@ -185,7 +184,7 @@ export interface DocxDocument {
   maxDocPrId: number;
   /** Highest w:id in the main part; a new tracked change takes the next one. */
   maxRevisionId: number;
-  /** Set by the editor: typing and deleting are written as tracked changes by this author. */
+  /** Set by the editor: every edit is written as tracked changes by this author, or is not made. */
   trackAs?: string;
   /** Lookup structures maintained by ops. Not part of the persistent model. */
   index: DocIndex;

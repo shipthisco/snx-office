@@ -48,6 +48,9 @@ function fragText(f: Frag, page: PageLayout, env: PageDomEnv): string {
   return String(env.sectionPages(page.section));
 }
 
+/** Colour of a tracked change on a printed or exported page, as docx.css has it on screen; undefined for plain text. */
+export const revColor = (f: Frag): string | undefined => (!f.rev ? undefined : f.theirs ? '6941c6' : f.rev === 'ins' ? '1d7a3a' : 'b42318');
+
 function textStyle(f: Frag, baseline: number): string {
   const r = f.run;
   const font = f.font;
@@ -90,7 +93,7 @@ function buildLine(d: Document, pl: PlacedLine, page: PageLayout, env: PageDomEn
         const text = fragText(f, page, env);
         if (!text) break;
         const span = d.createElement('span');
-        span.className = 'snx-docx-t' + (f.href ? ' snx-docx-link' : '') + (f.rev ? ' snx-docx-' + f.rev : '');
+        span.className = 'snx-docx-t' + (f.href ? ' snx-docx-link' : '') + (f.rev ? ' snx-docx-' + f.rev : '') + (f.theirs ? ' snx-docx-theirs' : '');
         span.style.cssText = textStyle(f, line.baseline);
         if (f.href) span.dataset['href'] = f.href;
         span.textContent = text;

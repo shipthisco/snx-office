@@ -63,7 +63,7 @@ export class ParagraphLayouter {
         if (pl.rev === p.rev && pl.width === width && pl.label === label && c.ctxKey === key && pl.rp === rp) return pl;
       }
     }
-    const env = { resolver, measurer: m, styleId: rp.styleId, ctx };
+    const env = { resolver, measurer: m, styleId: rp.styleId, ctx, trackAs: this.s.doc.trackAs };
     const info = { rtl: false };
     // A copy: line breaking and list labels modify the array; the cached tokens stay intact.
     const tokens = this.toks.tokens(p, env, rp, ctxKeyOf(ctx), info).slice();

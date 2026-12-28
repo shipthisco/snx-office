@@ -59,6 +59,12 @@ export function decodeEntities(s: string): string {
   });
 }
 
+/** The author named in a tracked change's start tag, in either kind of quotes and with entities read. */
+export function revisionAuthor(tag: string): string | undefined {
+  const m = /\sw:author=(?:"([^"]*)"|'([^']*)')/.exec(tag);
+  return m ? decodeEntities(m[1] ?? m[2]) : undefined;
+}
+
 type Scope = Map<string, string>; // original prefix → canonical prefix ('' key = default namespace)
 
 function canonicalName(qn: string, scope: Scope, isAttr: boolean): string {

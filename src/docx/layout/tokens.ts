@@ -7,6 +7,7 @@ import { isRtlChar } from './bidi';
 import { floatSpec } from './floats';
 import type { FieldInline, ImageInline, Inline, ResolvedRun, RunProps, StyleContext, StyleResolver } from '../model';
 import { emuToPx, halfPtToPx, plainText } from '../model';
+import { revisionAuthor } from '../io/xml-scan';
 import type { FontSpec } from './types';
 import type { Measurer } from './measure';
 
@@ -33,6 +34,8 @@ export interface Token {
   pageField?: 'PAGE' | 'NUMPAGES' | 'SECTIONPAGES';
   href?: string;
   rev?: 'ins' | 'del';
+  /** The tracked change is by someone other than the author whose edits are tracked. */
+  theirs?: boolean;
   /** Footnote/endnote reference ('f:<id>'). */
   note?: string;
   brk?: 'line' | 'page' | 'column';
@@ -53,6 +56,7 @@ export interface TokenEnv {
   measurer: Measurer;
   styleId: string;
   ctx?: StyleContext;
+  trackAs?: string;
 }
 
 const CJK = /[⺀-鿿가-힯豈-﫿＀-￯　-〿]/;
@@ -97,6 +101,7 @@ interface WalkState {
   rtl: boolean;
   href?: string;
   rev?: 'ins' | 'del';
+  theirs?: boolean;
 }
 
 /** Tokenize a paragraph's inlines. */
@@ -117,7 +122,7 @@ function base(kind: TokenKind, start: number, end: number, run: ResolvedRun, fon
   return {
     kind, start, end, text: '', w: 0, font, run, shift, letterSpacing: 0, glue: false,
     asc: font.ascent + Math.max(0, shift), desc: font.descent + Math.max(0, -shift), gap: Math.max(0, font.lineHeight - font.ascent - font.descent),
-    href: st.href, rev: st.rev,
+    href: st.href, rev: st.rev, theirs: st.theirs,
   };
 }
 
@@ -209,11 +214,13 @@ function walk(list: Inline[], env: TokenEnv, out: Token[], st: WalkState): void 
         break;
       }
       case 'wrap': {
-        const prev = st.rev;
-        if (i.tag === 'w:del' || i.tag === 'w:moveFrom') st.rev = 'del';
-        else if (i.tag === 'w:ins' || i.tag === 'w:moveTo') st.rev = 'ins';
+        const { rev, theirs } = st;
+        const kind = i.tag === 'w:del' || i.tag === 'w:moveFrom' ? 'del' : i.tag === 'w:ins' || i.tag === 'w:moveTo' ? 'ins' : undefined;
+        if (kind) st.rev = kind;
+        if (kind && env.trackAs) st.theirs = revisionAuthor(i.before) !== env.trackAs;
         walk(i.children, env, out, st);
-        st.rev = prev;
+        st.rev = rev;
+        st.theirs = theirs;
         break;
       }
       default:

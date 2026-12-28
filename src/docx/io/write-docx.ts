@@ -5,6 +5,7 @@
  * The writer is stateless: the document model is not modified, so saving repeatedly gives the same result.
  */
 import type { DocxDocument, Relationship } from '../model/types';
+import { paragraphs } from '../model/document';
 import { OpcPackage, relsPathFor, resolveTarget } from '../../core/zip';
 import { NS, XML_HEADER } from '../../core/xml';
 import { blocksXml, sectionXmlFor, type WriteCtx } from './write-content';
@@ -150,7 +151,9 @@ export function writePackage(doc: DocxDocument, opts: WriteOptions = {}): OpcPac
     }
   }
   const hasNumbering = doc.numbering.abstracts.size > 0 || doc.numbering.rootOpen !== undefined;
-  if (hasNumbering && (doc.numbering.dirty || force)) {
+  // As with media and headers: written once something uses it, not when the edit that added it was taken back.
+  const newList = [doc.body, ...doc.headerFooters.values()].some((c) => [...paragraphs(c.blocks)].some((p) => doc.numbering.nums.get(p.props.numPr?.numId ?? -1)?.dirty));
+  if (hasNumbering && (newList || force)) {
     const { path } = partFor(REL.numbering, 'word/numbering.xml');
     out.setText(path, numberingXml(doc.numbering));
     ct.ensureOverride(path, CT.numbering);
