@@ -149,6 +149,7 @@ export class DocxViewer implements OfficeEditor {
   setDocument(doc: DocxDocument): void {
     this.teardownDoc();
     this.doc = doc;
+    this.at = { page: 0, pages: 0 };
     this.undoManager.clear();
     const engine = new LayoutEngine(doc, { measurer: this.options.measurer ?? defaultMeasurer() });
     this.engine = engine;
@@ -275,9 +276,10 @@ export class DocxViewer implements OfficeEditor {
   }
 
   on<K extends keyof EditorEvents>(type: K, fn: (e: EditorEvents[K]) => void): () => void {
+    const off = this.emitter.on(type, fn);
     // The first page is shown before the host gets the editor, so a new listener is told where the view is.
     if (type === 'page' && this.at.pages) (fn as (e: EditorEvents['page']) => void)(this.at);
-    return this.emitter.on(type, fn);
+    return off;
   }
 
   // ------------------------------------------------------------------ for editing layers

@@ -79,7 +79,7 @@ export class SnxOfficeElement extends HTMLElement {
       });
       if (seq !== this.loadSeq) return editor.destroy();
       this.editor = editor;
-      for (const name of ['change', 'save', 'error', 'page', 'refused'] as const) {
+      for (const name of ['change', 'save', 'error', 'refused', 'page'] as const) {
         editor.on(name, (detail) => this.dispatchEvent(new CustomEvent('snx-' + name, { detail })));
       }
       this.dispatchEvent(new CustomEvent('snx-ready', { detail: { kind: editor.kind } }));

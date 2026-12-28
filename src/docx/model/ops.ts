@@ -12,7 +12,7 @@ import type {
   Block, CellProps, Container, DocxDocument, Inline, ParaProps, Paragraph, RowProps, RunProps, Section, Table, TableProps, TableRow,
 } from './types';
 import { applyPatch, inversePatch, type Patch } from './props';
-import { inlinesLength, insertInlinesAt, insertTextAt, paragraphLength, removeRange, splitInlines, normalizeInlines } from './inlines';
+import { insertInlinesAt, insertTextAt, paragraphLength, removeRange, splitInlines, normalizeInlines } from './inlines';
 import { getContainer, getParagraph, getTable, locate, registerBlocks, registerRow, topLevel } from './document';
 
 export type Op =
@@ -31,8 +31,11 @@ export type Op =
       newAttrs?: string;
       /** Section left on the first paragraph (the original section moves to the second). */
       firstSection?: Section | null;
+      /** The content of both, as it was before the merge that this takes back. */
+      inlines?: [Inline[], Inline[]];
     }
-  | { op: 'mergeParagraph'; para: string }
+  /** `inlines`: the content as it was before the split that this takes back. */
+  | { op: 'mergeParagraph'; para: string; inlines?: Inline[] }
   | { op: 'insertBlocks'; container: string; index: number; blocks: Block[] }
   | { op: 'removeBlocks'; container: string; index: number; count: number }
   | { op: 'setTableProps'; table: string; patch: Patch<TableProps> }
@@ -156,10 +159,9 @@ export function applyOp(doc: DocxDocument, op: Op): Applied {
       return { inverse: { op: 'removeRange', para: p.id, from: op.offset, to: op.offset + op.text.length }, change: change(doc, 'text', [p.id], p.id) };
     }
     case 'insertInlines': {
-      const p = getParagraph(doc, op.para);
-      setParaInlines(p, insertInlinesAt(p.inlines, op.offset, op.inlines));
-      const len = inlinesLength(op.inlines);
-      return { inverse: { op: 'removeRange', para: p.id, from: op.offset, to: op.offset + len }, change: change(doc, 'text', [p.id], p.id) };
+      // Not taken back by removeRange: a link or tracked change that was cut to insert something would stay in two pieces.
+      const inlines = insertInlinesAt(getParagraph(doc, op.para).inlines, op.offset, op.inlines);
+      return applyOp(doc, { op: 'setInlines', para: op.para, inlines });
     }
     case 'removeRange': {
       const p = getParagraph(doc, op.para);
@@ -183,22 +185,23 @@ export function applyOp(doc: DocxDocument, op: Op): Applied {
     case 'splitParagraph': {
       const p = getParagraph(doc, op.para);
       const { container, index } = locate(doc, p.id);
-      const [left, right] = splitInlines(p.inlines, op.offset);
+      const old = p.inlines;
+      const [left, right] = op.inlines ?? splitInlines(old, op.offset).map(normalizeInlines);
       const np: Paragraph = {
         type: 'p',
         id: op.newId,
         props: op.newProps ?? p.props,
-        inlines: normalizeInlines(right),
+        inlines: right,
         attrs: op.newAttrs,
         rev: nextRev(),
       };
       if (p.section) np.section = p.section;
       if (op.firstSection) p.section = op.firstSection;
       else delete p.section;
-      setParaInlines(p, normalizeInlines(left));
+      setParaInlines(p, left);
       container.blocks.splice(index + 1, 0, np);
       registerBlocks(doc.index, container, [np]);
-      return { inverse: { op: 'mergeParagraph', para: p.id }, change: change(doc, 'structure', [p.id, np.id], p.id) };
+      return { inverse: { op: 'mergeParagraph', para: p.id, inlines: old }, change: change(doc, 'structure', [p.id, np.id], p.id) };
     }
     case 'mergeParagraph': {
       const p = getParagraph(doc, op.para);
@@ -214,8 +217,9 @@ export function applyOp(doc: DocxDocument, op: Op): Applied {
         newProps: next.props,
         newAttrs: next.attrs,
         firstSection: p.section ?? null,
+        inlines: [p.inlines, next.inlines],
       };
-      setParaInlines(p, normalizeInlines([...p.inlines, ...next.inlines]));
+      setParaInlines(p, op.inlines ?? normalizeInlines([...p.inlines, ...next.inlines]));
       if (next.section) p.section = next.section;
       else delete p.section;
       container.blocks.splice(index + 1, 1);

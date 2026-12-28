@@ -76,7 +76,7 @@ npm install @shipthisco/snx-office   # (private package; or build from this repo
 | `.t` | Translation function, see [i18n](#i18n). Set it before `.data`/`src`. |
 | `.author` | Name used for comments and annotations. |
 | `.track` | Word files: every edit is a tracked change by `.author`; one that cannot be tracked is refused. Set it before `.data`. |
-| `.hideToolbar` | The host has its own toolbar: the built-in one is left out, with a Word file's ruler and status bar, and Ctrl+S, Ctrl+plus and Ctrl+minus are left to the host. Set it before `.data`. |
+| `.hideToolbar` | The host has its own toolbar: the built-in one is left out. In a Word file the ruler and the status bar go too, and Ctrl+S, Ctrl+plus and Ctrl+minus are left to the host. Set it before `.data`. |
 | `.editor` | The live `OfficeEditor` (see below), or `null`. |
 | `.save()` | `Promise<Uint8Array \| null>` in the native format. |
 

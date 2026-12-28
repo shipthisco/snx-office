@@ -669,6 +669,28 @@ describe('tracked typing inside a paragraph', () => {
     ed.destroy();
   });
 
+  it('puts the text back exactly when an edit is refused, and keeps no refused picture', async () => {
+    const { ed, p } = await tracking();
+    const content = () => bodyParas(ed).map((x) => x.inlines);
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [...p.inlines, { type: 'raw', xml: '<w:commentRangeEnd w:id="7"/>' }] }]).changes);
+    const before = content();
+    // The comment that ends with its paragraph stays there when the next one is not joined to it.
+    ed.setSelection({ para: p.id, offset: paragraphLength(p) });
+    A.del(ed, false);
+    expect(content()).toEqual(before);
+    // An insertion by someone else stays in one piece.
+    const theirs = find(ed, 'quickly');
+    ed.setSelection({ para: theirs.id, offset: paragraphText(theirs).indexOf('quickly') + 3 });
+    A.insertBreak(ed, 'page');
+    expect(content()).toEqual(before);
+    A.insertTableAt(ed, 2, 2);
+    expect(content()).toEqual(before);
+    await A.insertImageFile(ed, new Blob([PNG], { type: 'image/png' }));
+    expect(content()).toEqual(before);
+    expect(ed.doc!.media.size).toBe(0);
+    ed.destroy();
+  });
+
   it('shows the changes of others apart from the author\'s own, and all alike where nothing is tracked', async () => {
     const { ed, p } = await tracking();
     ed.setSelection({ para: p.id, offset: 0 });
@@ -706,6 +728,22 @@ describe('a host with its own toolbar', () => {
     expect(seen.length).toBe(told);
     expect(ed.host.querySelector('.snx-toolbar, [data-testid="docx-status"]')).toBeNull();
     expect(ed.host.querySelector<HTMLElement>('[data-testid="docx-ruler"]')!.hidden).toBe(true);
+    ed.destroy();
+  });
+
+  it('tells a late listener the page in view, also one that turns the page at once, and none of an earlier file', async () => {
+    const ed = await loaded(reviewDocx(), { hideToolbar: true });
+    await new Promise((done) => setTimeout(done, 30));
+    const seen: number[] = [];
+    ed.on('page', ({ page }) => {
+      seen.push(page);
+      if (page === 1) ed.goToPage(2);
+    });
+    expect(seen).toEqual([1, 2]);
+    ed.setDocument(docWith(Array.from({ length: 400 }, () => para(words(60)))));
+    const late: number[] = [];
+    ed.on('page', ({ page }) => late.push(page));
+    expect(late).toEqual([]);
     ed.destroy();
   });
 
