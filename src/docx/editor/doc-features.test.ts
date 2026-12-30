@@ -4,10 +4,10 @@ import { unzipSync } from 'fflate';
 import { FixedMeasurer } from '../layout';
 import { readDocx, writeDocx } from '../io';
 import { pythonDocxOpens, writeScratch } from '../io/test-util';
-import { StyleResolver, applyOps, computeLabels, ensureList, getContainer, paragraphLength, paragraphText, paragraphs, plainText, sections, type Inline, type Paragraph, type WrapperInline } from '../model';
+import { StyleResolver, applyOps, computeLabels, ensureList, getContainer, paragraphLength, paragraphText, paragraphs, plainText, sections, withoutDrawn, type Inline, type Paragraph, type WrapperInline } from '../model';
 import { docWith, para, words } from '../layout/test-doc';
 import * as A from './actions';
-import { fragment, serialize } from './clipboard';
+import { fragment, parseClipboard, serialize } from './clipboard';
 import { DocxEditor } from './editor';
 import { reviewDocx } from './test-fixtures';
 import { commentRanges, countRevisions } from './revisions';
@@ -745,6 +745,9 @@ describe('a change drawn for a mark', () => {
       const sign = i.type === 'wrap' && i.drawn && { 'w:del': '-', 'w:ins': '+' }[i.tag];
       return sign ? [sign + paragraphText(i.children)] : pieces(i.children);
     });
+  const hyperlink = (text: string, anchor = 'fees'): Inline => ({ type: 'hyperlink', anchor, attrs: '', children: para(text).inlines });
+  const tracked = (tag: 'w:ins' | 'w:del', id: number, author: string, children: Inline[]): Inline =>
+    ({ type: 'wrap', tag, before: `<${tag} w:id="${id}" w:author="${author}">`, after: `</${tag}>`, children });
 
   const LAW = 'This agreement is governed by the laws of Germany. The courts of Hamburg have exclusive jurisdiction.';
   it.each([
@@ -806,12 +809,11 @@ describe('a change drawn for a mark', () => {
 
   it('leaves whole what it cuts or strikes, and apart what only touches: insertions, links, a simple field', async () => {
     const { ed, p, xml } = await drawing();
-    const ins = (id: number, author: string, text: string): Inline =>
-      ({ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${id}" w:author="${author}">`, after: '</w:ins>', children: para(text).inlines });
+    const ins = (id: number, author: string, text: string) => tracked('w:ins', id, author, para(text).inlines);
     const inlines: Inline[] = [
       ins(91, 'Shipthis', 'Terms. '), ins(92, 'Shipthis', 'Page '), { type: 'field', simple: true, instr: 'PAGE', props: {}, result: para('7').inlines },
       ...para(' names ').inlines, { type: 'hyperlink', anchor: 'none', attrs: '', children: [] }, { type: 'hyperlink', anchor: 'fees', attrs: '', children: [...para('the ').inlines, ins(93, 'Ben Finance', 'agreed fees ')] },
-      { type: 'hyperlink', anchor: 'fees', attrs: '', children: para('in full and on time').inlines }, ...para('.').inlines,
+      hyperlink('in full and on time'), ...para('.').inlines,
     ];
     applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]);
     const [before, count] = [await xml(), countRevisions(ed.doc!)];
@@ -826,8 +828,8 @@ describe('a change drawn for a mark', () => {
 
   it('leaves a link and an own insertion whole when one types where drawing cut them', async () => {
     const { ed, p } = await drawing();
-    const own: Inline = { type: 'wrap', tag: 'w:ins', before: '<w:ins w:id="91" w:author="Shipthis">', after: '</w:ins>', children: para('and all duties').inlines };
-    const link: Inline = { type: 'hyperlink', anchor: 'fees', attrs: '', children: para('the agreed fees').inlines };
+    const own = tracked('w:ins', 91, 'Shipthis', para('and all duties').inlines);
+    const link = hyperlink('the agreed fees');
     const inlines = [...para('Pay ').inlines, link, ...para(' now ').inlines, own, ...para(' in full.').inlines];
     for (const [quote, word] of [['Pay the agreed', ' fees'], ['agreed fees now', 'agreed'], ['now and all', ' duties'], ['duties in full', 'duties']]) {
       ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]).changes);
@@ -850,7 +852,7 @@ describe('a change drawn for a mark', () => {
     ed.review.setMarks([]);
     expect(p.inlines).toMatchObject([{ tag: 'w:sdt', children: [{}, { anchor: 'fees', children: [{ text: 'the ' }, { tag: 'w:ins', children: [{ text: 'X', props: { color: '0000FF' } }] }, { text: 'agreed fees' }] }] }, { text: ' now' }]);
     // After a whole link it stays outside, also where the drawn words begin there and cut another link.
-    const other: Inline = { type: 'hyperlink', anchor: 'duties', attrs: '', children: para('all the duties').inlines };
+    const other = hyperlink('all the duties', 'duties');
     ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [link, other, ...para(' now').inlines] }]).changes);
     ed.review.setMarks([{ id: 'a', quote: 'all the duties now', color: 'red', change: { text: 'all no duties now' } }]);
     ed.setSelection({ para: p.id, offset: 'the agreed fees'.length });
@@ -862,25 +864,24 @@ describe('a change drawn for a mark', () => {
 
   it('is copied as the words one reads, and all else in the copy as it is', async () => {
     const { ed, p, at } = await drawing();
-    const theirs = (tag: string, text: string): Inline => ({ type: 'wrap', tag, before: `<${tag} w:id="9${text.length}" w:author="Ben Finance">`, after: `</${tag}>`, children: para(text).inlines });
+    const theirs = (tag: 'w:ins' | 'w:del', children: Inline[]) => tracked(tag, 91, 'Ben Finance', children);
     const page: Inline = { type: 'field', simple: true, instr: 'PAGE', props: {}, result: para('7').inlines };
-    const link: Inline = { type: 'hyperlink', anchor: 'fees', attrs: '', children: para('the agreed fees').inlines };
-    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [...para('Pay ').inlines, link, theirs('w:ins', ' soon'), ...para(' in full, page ').inlines, page, theirs('w:del', ' or later')] }]).changes);
+    const later = theirs('w:del', para(' or later').inlines);
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [...para('Pay ').inlines, hyperlink('the agreed fees'), theirs('w:ins', para(' soon').inlines), ...para(' in full, page ').inlines, page, later] }]).changes);
     ed.review.setMarks([['agreed fees soon', 'usual fees'], ['in full', 'in full and on time']].map(([quote, text]) => ({ id: quote, quote, color: 'red', change: { text } })));
-    const pasted = async (from: number, to: number) => {
-      const plain = await loaded(writeDocx(docWith([para('')])));
-      plain.setSelection({ para: bodyParas(plain)[0].id, offset: 0 });
-      plain.input.pasteData(serialize(ed.doc!, fragment(ed.doc!, { anchor: { para: p.id, offset: from }, focus: { para: p.id, offset: to } })));
-      const inlines = bodyParas(plain).flatMap((x) => x.inlines);
-      plain.destroy();
-      return inlines;
+    const copied = (from: number, to: number) => {
+      const [start, end] = [{ para: p.id, offset: from }, { para: p.id, offset: to }];
+      return parseClipboard(ed.doc!, start, serialize(ed.doc!, fragment(ed.doc!, { anchor: start, focus: end }))).flatMap((b) => (b.type === 'p' ? b.inlines : []));
     };
-    expect(await pasted(0, paragraphLength(p))).toEqual([
-      ...para('Pay ').inlines, { ...link, children: para('the ').inlines }, ...para('usual fees in full and on time, page ').inlines, page, theirs('w:del', ' or later'),
-    ]);
-    expect(await pasted(at(' and on time'), at(' and on time') + 7)).toEqual(para(' and on').inlines);
+    expect(copied(0, paragraphLength(p))).toEqual([...para('Pay ').inlines, hyperlink('the '), ...para('usual fees in full and on time, page ').inlines, page, later]);
+    expect(copied(at(' and on time'), at(' and on time') + 7)).toEqual(para(' and on').inlines);
     ed.review.setMarks([{ id: 'a', quote: 'Pay the agreed', color: 'red', change: { text: 'Settle the agreed' } }, { id: 'b', quote: 'in full', color: 'red', change: { text: 'No set-off.', mode: 'insert_after' } }]);
     expect(serialize(ed.doc!, bodyParas(ed)).json).not.toMatch(/"(drawn|cut)"/);
+    // Two links to one place stay two when the words between are struck, also in someone's insertion.
+    const inlines = [hyperlink('one'), ...para(', ').inlines, hyperlink('twoMORE'), ...para(' or ').inlines, theirs('w:ins', [hyperlink('three'), ...para(', ').inlines, hyperlink('fourMORE')])];
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]).changes);
+    ed.review.setMarks([', two', ', four'].map((quote) => ({ id: quote, quote, color: 'red', change: { text: '' } })));
+    expect(copied(0, paragraphLength(p))).toEqual([hyperlink('one'), hyperlink('MORE'), ...para(' or ').inlines, theirs('w:ins', [hyperlink('three'), hyperlink('MORE')])]);
     ed.destroy();
   });
 
@@ -977,6 +978,9 @@ describe('a change drawn for a mark', () => {
     expect(ed.doc!.dirtyParts.size).toBe(0);
     // Unpacked: the zip itself holds the time of the save.
     expect(unzipSync(await ed.save())).toEqual(unzipSync(bytes));
+    // Two runs that look the same stay two where nothing is drawn.
+    const runs = [...para('Pay ').inlines, ...para('now').inlines];
+    expect(withoutDrawn(runs)).toBe(runs);
     ed.destroy();
   });
 

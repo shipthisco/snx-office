@@ -252,7 +252,9 @@ function lastProps(list: Inline[]): RunProps | undefined {
  */
 export function withoutDrawn(list: Inline[], drop: 'w:ins' | 'w:del' = 'w:ins'): Inline[] {
   const out: Inline[] = [];
-  for (const i of list) {
+  const flat = drop === 'w:del' ? list.flatMap((i) => (i.type === 'wrap' && i.tag === '' ? i.children : i)) : list;
+  // Join cut halves first: with a struck one left out, the other would join the link before it.
+  for (const i of arraysSame(flat, list) ? list : normalizeInlines(flat)) {
     if (i.type === 'wrap' && i.drawn) {
       if (i.tag !== drop) out.push(...withoutDrawn(i.children, drop));
     } else if (i.type === 'hyperlink' || i.type === 'wrap') {
