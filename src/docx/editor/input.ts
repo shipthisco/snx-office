@@ -4,7 +4,7 @@
  * the textarea is cleared. During composition the textarea is made visible at the caret to show the provisional
  * text, and the result is inserted on compositionend.
  */
-import { getParagraph, inlinesLength, insertBlocksAt, plainText, setParagraphProps } from '../model';
+import { getParagraph, insertBlocksAt, setParagraphProps } from '../model';
 import * as A from './actions';
 import { isCollapsed, typeText as typeCmd, combine } from './commands';
 import { fragment, INTERNAL_MIME, parseClipboard, serialize } from './clipboard';
@@ -169,6 +169,7 @@ export class InputController {
         ed.findPanel.open(true);
         return true;
       case 's':
+        if (ed.options.hideToolbar) return false;
         void ed.save();
         return true;
       case ']':
@@ -327,16 +328,13 @@ export class InputController {
     const ed = this.ed;
     if (!ed.isEditable() || !ed.sel || !ed.doc) return;
     A.breakMerge(ed);
+    // Tracked, a paste is its text: the formatting, tables and pictures in it could not be shown as a change.
+    if (ed.doc.trackAs) return void (data.text ? ed.apply(typeCmd(ed.doc, ed.sel, data.text), { label: 'Paste' }) : ed.refuse());
     const cleared = isCollapsed(ed.sel) ? null : typeCmd(ed.doc, ed.sel, '');
     const at = cleared?.caret ?? ed.sel.focus;
     const blocks = parseClipboard(ed.doc, at, data, plain);
     if (!blocks.length) return void (cleared && ed.apply(cleared));
     const first = blocks[0];
-    // ponytail: a tracked paste of one paragraph of plain text is typed in; anything else pastes untracked.
-    const text = first.type === 'p' ? plainText(first.inlines) : '';
-    if (ed.doc.trackAs && blocks.length === 1 && first.type === 'p' && text.length === inlinesLength(first.inlines)) {
-      return void ed.apply(combine(cleared, typeCmd(ed.doc, { anchor: at, focus: at }, text)), { label: 'Paste' });
-    }
     // Pasting paragraphs into an empty paragraph keeps the first pasted paragraph's style (headings, lists).
     const target = getParagraph(ed.doc, at.para);
     const adopt =

@@ -4,7 +4,7 @@ import { openDocument } from './open';
 /**
  * <snx-office src="..." file-name="report.xlsx" mode="view|edit"></snx-office>
  * or set `.data = ArrayBuffer` from code. Re-dispatches editor events as DOM CustomEvents
- * (snx-ready, snx-change, snx-save, snx-error).
+ * (snx-ready, snx-change, snx-save, snx-error, snx-page, snx-refused).
  */
 export class SnxOfficeElement extends HTMLElement {
   static observedAttributes = ['src', 'mode', 'file-name', 'kind'];
@@ -14,8 +14,10 @@ export class SnxOfficeElement extends HTMLElement {
   /** Called with English text; hosts plug in their translation here. */
   t: (s: string) => string = (s) => s;
   author = '';
-  /** Set before the file is given: typing and deleting in a Word file are tracked changes by `author`. */
+  /** Set before the file is given: every edit in a Word file is a tracked change by `author`. */
   track = false;
+  /** Set before the file is given: the host has its own toolbar. */
+  hideToolbar = false;
 
   set data(v: ArrayBuffer | Uint8Array | null) {
     this._data = v;
@@ -73,12 +75,13 @@ export class SnxOfficeElement extends HTMLElement {
         t: this.t,
         author: this.author,
         track: this.track,
+        hideToolbar: this.hideToolbar,
       });
       if (seq !== this.loadSeq) return editor.destroy();
       this.editor = editor;
-      editor.on('change', (d) => this.dispatchEvent(new CustomEvent('snx-change', { detail: d })));
-      editor.on('save', (d) => this.dispatchEvent(new CustomEvent('snx-save', { detail: d })));
-      editor.on('error', (d) => this.dispatchEvent(new CustomEvent('snx-error', { detail: d })));
+      for (const name of ['change', 'save', 'error', 'refused', 'page'] as const) {
+        editor.on(name, (detail) => this.dispatchEvent(new CustomEvent('snx-' + name, { detail })));
+      }
       this.dispatchEvent(new CustomEvent('snx-ready', { detail: { kind: editor.kind } }));
     } catch (cause) {
       if (seq === this.loadSeq) this.fail(cause);

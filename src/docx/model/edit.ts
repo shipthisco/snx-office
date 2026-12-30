@@ -15,6 +15,8 @@ export interface EditResult {
   changes: Change[];
   /** Suggested caret after the edit. */
   caret?: Pos;
+  /** Written as tracked changes; with tracking on, no other edit is kept. */
+  tracked?: boolean;
 }
 
 /** Collects applied ops for one command. */

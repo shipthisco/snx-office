@@ -283,6 +283,26 @@ describe('undo integration', () => {
     expect((para(doc, ids[0]).inlines[0] as TextRun).props.u?.val).toBe('single');
     expect(changes).toBe(12); // one callback per command: undo 1 + 5 typed, redo 5 typed + 1
   });
+
+  it('knows the saved state by its last step, also once the limit has dropped steps', () => {
+    const um = new UndoManager(2);
+    const push = (n: number): void => {
+      while (n--) um.push({ undo: () => undefined, redo: () => undefined });
+    };
+    push(3);
+    while (um.undo());
+    // The first step is still in the text and cannot be undone.
+    expect(um.isSaved()).toBe(false);
+    um.clear();
+    push(1);
+    um.markSaved();
+    push(2);
+    expect(um.isSaved()).toBe(false);
+    while (um.undo());
+    expect(um.isSaved()).toBe(true);
+    um.clear();
+    expect(um.isSaved()).toBe(true);
+  });
 });
 
 describe('performance', () => {

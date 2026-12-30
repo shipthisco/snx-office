@@ -10,8 +10,9 @@
 import type { Block, DocxDocument, Inline, ParaProps, Paragraph, Pos, RawChild, RunProps } from '../model';
 import { Tx, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
 import { escapeXml } from '../../core/xml';
-import { decodeEntities, scanXml, type XEl } from '../io/xml-scan';
+import { revisionAuthor, scanXml, type XEl } from '../io/xml-scan';
 import { readParaProps, readRunProps } from '../io/read-props';
+import { textToBlocks } from '../io/html-import';
 
 const INS = new Set(['w:ins', 'w:moveTo']);
 const DEL = new Set(['w:del', 'w:moveFrom']);
@@ -163,7 +164,7 @@ export function resolveAllRevisions(doc: DocxDocument, mode: Mode): EditResult {
     tx.apply({ op: 'mergeParagraph', para: id });
     caret = { para: getParagraph(doc, id).id, offset: 0 };
   }
-  return tx.done(caret);
+  return { ...tx.done(caret), tracked: true };
 }
 
 /**
@@ -174,11 +175,7 @@ export function resolveAllRevisions(doc: DocxDocument, mode: Mode): EditResult {
 export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string, typed?: RunProps): EditResult {
   const p = getParagraph(doc, para);
   const stamp = ` w:author="${escapeXml(author)}" w:date="${new Date().toISOString().slice(0, 19)}Z"`;
-  // The name is read out of the tag, so either kind of quote and an entity for a character match.
-  const mine = (i: Inline): boolean => {
-    const name = i.type === 'wrap' ? /\sw:author=(?:"([^"]*)"|'([^']*)')/.exec(i.before) : null;
-    return !!name && decodeEntities(name[1] ?? name[2]) === author;
-  };
+  const mine = (i: Inline): boolean => i.type === 'wrap' && revisionAuthor(i.before) === author;
   const props = withoutExtra(typed ?? propsAt(p.inlines, Math.min(from + 1, to)), 'w:rPrChange');
   let changed = false;
   const strike = (list: Inline[]): Inline[] => {
@@ -225,11 +222,12 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
     // An earlier insertion by someone else keeps its w:ins around the new w:del, as Word writes it.
     const struck = strike(mid);
     // Text that was all struck already is not replaced again: a second Replace on it adds nothing.
-    const ins: Inline[] =
-      text && (a === b || changed)
-        ? [{ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:ins>', children: [{ type: 'text', props, text }] }]
-        : [];
-    changed ||= ins.length > 0;
+    const ins: Inline[] = [];
+    if (text && (a === b || changed)) {
+      const children = textToBlocks(text, props).flatMap((line, k): Inline[] => (k ? [{ type: 'break', props, kind: 'line' }, ...line.inlines] : line.inlines));
+      ins.push({ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:ins>', children });
+      changed = true;
+    }
     const out: Inline[] = [];
     // The author's changes of one kind that now touch become one change, as when Word tracks typing.
     for (const it of [...head, ...struck, ...ins, ...tail]) {
@@ -245,7 +243,7 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
   const tx = new Tx(doc);
   // ponytail: undo keeps the paragraph's earlier inlines for every key; record a text op if long insertions cost memory.
   if (changed) tx.apply({ op: 'setInlines', para, inlines });
-  return tx.done({ para, offset });
+  return { ...tx.done({ para, offset }), tracked: true };
 }
 
 // ---------------------------------------------------------------- comments

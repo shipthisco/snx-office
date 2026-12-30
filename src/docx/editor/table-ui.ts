@@ -108,7 +108,7 @@ export class TableUi {
       { id: 'paste', label: t('Paste'), disabled: !edit, run: () => void this.paste() },
     ];
     const loc = ed.sel ? cellOfParagraph(doc, ed.sel.focus.para) : null;
-    if (loc && edit) {
+    if (loc && edit && !doc.trackAs) {
       const tid = loc.table.id;
       const ri = loc.rowIndex;
       const g = loc.gridCol;
@@ -276,7 +276,7 @@ export class TableUi {
     const view = ed.view;
     const engine = ed.engine;
     const doc = ed.doc;
-    if (!view || !engine || !doc || !ed.isEditable()) return null;
+    if (!view || !engine || !doc || !ed.isEditable() || doc.trackAs) return null;
     const p = view.clientToPage(clientX, clientY);
     const page: PageLayout | undefined = p ? engine.pages[p.page] : undefined;
     if (!p || !page) return null;

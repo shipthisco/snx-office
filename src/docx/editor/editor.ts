@@ -8,7 +8,7 @@
  */
 import type { EditorOptions, EditorMode } from '../../core/types';
 import type { Change, DocxDocument, EditResult, Paragraph, Pos, RunProps } from '../model';
-import { getParagraph, makeUndoCommand, paragraphLength, paragraphText, paragraphs, type Patch } from '../model';
+import { applyOps, getParagraph, makeUndoCommand, paragraphLength, paragraphText, paragraphs, type Patch } from '../model';
 import { caretRect, findLine, hitTest, partOf } from '../layout';
 import { DocxViewer, type DocxViewerOptions } from '../render/viewer';
 import { findQuote } from '../render/find';
@@ -93,6 +93,7 @@ export class DocxEditor extends DocxViewer {
     this.tools = new DocTools(this);
     this.navPane = new NavPane(this);
     this.ruler = new Ruler(this);
+    if (options.hideToolbar) this.ruler.toggle(false);
     this.input.ta.addEventListener('focus', () => this.setFocused(true));
     this.input.ta.addEventListener('blur', () => this.setFocused(false));
   }
@@ -361,6 +362,11 @@ export class DocxEditor extends DocxViewer {
     const doc = this.doc;
     if (!doc || !r) return false;
     const t0 = performance.now();
+    if (doc.trackAs && r.inverse.length && !r.tracked) {
+      this.relayout([...r.changes, ...applyOps(doc, r.inverse).changes]);
+      this.refuse();
+      return false;
+    }
     if (!r.inverse.length) {
       const c = opts.caret ?? r.caret;
       if (opts.select) this.setSelection(opts.select.anchor, opts.select.focus, { scroll: true });
@@ -379,6 +385,11 @@ export class DocxEditor extends DocxViewer {
     this.afterChange(r.changes, opts.caret ?? r.caret, opts);
     this.lastEditMs = performance.now() - t0;
     return true;
+  }
+
+  /** Tell the host that an edit was not made, because it could not be tracked. */
+  refuse(): void {
+    this.emitter.emit('refused', {});
   }
 
   /** Select a quote where it reads in the body (see findQuote) and scroll to it; when it is gone, its paragraph. */
@@ -409,9 +420,7 @@ export class DocxEditor extends DocxViewer {
   private afterChange(changes: Change[], caret: Pos | undefined, opts: ApplyOpts = {}): void {
     const doc = this.doc!;
     this.relayout(changes);
-    const wasDirty = this.isDirty();
-    this.setDirty(true);
-    if (wasDirty) this.emitter.emit('change', { dirty: true });
+    this.emitter.emit('change', { dirty: this.isDirty() });
     const first = edgeParagraph(doc.body.blocks, 1);
     const fallback: Pos = { para: first?.id ?? '', offset: 0 };
     if (opts.select) {

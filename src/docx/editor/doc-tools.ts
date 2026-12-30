@@ -10,8 +10,8 @@ import {
 } from '../model';
 import { partOf } from '../layout';
 import type { DocxEditor } from './editor';
-import { combine, openPageSetup } from './page-setup';
-import { typingProps } from './commands';
+import { openPageSetup } from './page-setup';
+import { combine, typingProps } from './commands';
 
 const svg = (d: string): string =>
   `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">${d}</svg>`;
@@ -223,7 +223,7 @@ export class DocTools {
     const ins = insertInlines(doc, pos, items);
     rs.push(ins);
     if (center) rs.push(setParagraphProps(doc, [pos.para], { jc: 'center' }));
-    ed.apply(combine(rs), { caret: ins.caret, label: 'Insert page number' });
+    ed.apply(combine(...rs), { caret: ins.caret, label: 'Insert page number' });
     ed.focus();
   }
 }

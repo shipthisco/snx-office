@@ -4,6 +4,7 @@
  */
 import type { Decor, Frag, PageLayout, PlacedLine } from '../layout';
 import { NOTE_SEP } from '../layout/paginate';
+import { revColor } from './page-dom';
 
 export interface CanvasPageEnv {
   /** A decoded image for a media path, or null (drawn as a grey box). */
@@ -61,7 +62,7 @@ export function drawText(ctx: Ctx, f: Frag, text: string, x: number, baseline: n
   const r = f.run;
   const font = f.font;
   const y = baseline - f.shift;
-  const color = f.rev === 'ins' ? '#1d7a3a' : f.rev === 'del' ? '#b42318' : '#' + (r.color && r.color !== 'auto' ? r.color : '000000');
+  const color = '#' + (revColor(f) ?? (r.color && r.color !== 'auto' ? r.color : '000000'));
   const bg = r.highlight ?? (r.shdFill ? '#' + r.shdFill : null);
   if (bg) {
     ctx.fillStyle = bg;

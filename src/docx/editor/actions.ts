@@ -275,6 +275,7 @@ async function imageSize(blob: Blob): Promise<{ w: number; h: number }> {
 
 export async function insertImageFile(ed: DocxEditor, file: Blob, name?: string): Promise<void> {
   if (!ready(ed)) return;
+  if (ed.doc!.trackAs) return ed.refuse();
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { w, h } = await imageSize(file);
   if (!ready(ed)) return;

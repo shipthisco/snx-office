@@ -11,6 +11,7 @@ import {
 } from 'pdf-lib';
 import type { Decor, Frag, PageLayout, PlacedLine } from '../layout';
 import { NOTE_SEP } from '../layout/paginate';
+import { revColor } from './page-dom';
 
 const PT = 72 / 96;
 
@@ -203,7 +204,7 @@ export class VectorWriter {
     const r = f.run;
     const font = f.font;
     const y = baseline - f.shift;
-    const color = f.rev === 'ins' ? '1d7a3a' : f.rev === 'del' ? 'b42318' : r.color && r.color !== 'auto' ? r.color : '000000';
+    const color = revColor(f) ?? (r.color && r.color !== 'auto' ? r.color : '000000');
     const fill = hexColor(color);
     const bg = r.highlight ?? (r.shdFill ? '#' + r.shdFill : null);
     if (bg) page.drawRectangle({ x: x * PT, y: this.y(page, y + font.drawDescent), width: f.w * PT, height: (font.drawAscent + font.drawDescent) * PT, color: cssColor(bg) });

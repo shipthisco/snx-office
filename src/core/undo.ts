@@ -6,9 +6,19 @@ export interface UndoCommand {
   mergeKey?: string;
 }
 
+interface Step {
+  cmd: UndoCommand[];
+  at: number;
+  key?: string;
+}
+
 export class UndoManager {
-  private done: { cmd: UndoCommand[]; at: number; key?: string }[] = [];
-  private undone: { cmd: UndoCommand[]; at: number; key?: string }[] = [];
+  private done: Step[] = [];
+  private undone: Step[] = [];
+  /** The newest step the limit dropped: it stays applied. */
+  private dropped: Step | undefined;
+  /** The last step in the saved state; undefined while that is the state opened. */
+  private saved: Step | undefined;
   private group: UndoCommand[] | null = null;
 
   constructor(private limit = 500, private mergeMs = 800, private now: () => number = () => performance.now()) {}
@@ -26,7 +36,7 @@ export class UndoManager {
       last.at = t;
     } else {
       this.done.push({ cmd: [cmd], at: t, key: cmd.mergeKey });
-      if (this.done.length > this.limit) this.done.shift();
+      if (this.done.length > this.limit) this.dropped = this.done.shift();
     }
     this.undone = [];
   }
@@ -69,8 +79,20 @@ export class UndoManager {
   canRedo(): boolean {
     return this.undone.length > 0;
   }
+
+  /** What is typed next is a step of its own, so that undo comes back to the saved state. */
+  markSaved(): void {
+    this.saved = this.done[this.done.length - 1] ?? this.dropped;
+    if (this.saved) this.saved.key = undefined;
+  }
+  isSaved(): boolean {
+    return (this.done[this.done.length - 1] ?? this.dropped) === this.saved;
+  }
+
   clear(): void {
     this.done = [];
     this.undone = [];
+    this.dropped = undefined;
+    this.saved = undefined;
   }
 }

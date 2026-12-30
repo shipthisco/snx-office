@@ -177,6 +177,7 @@ export class FormatBar {
   openLinkDialog(): void {
     const ed = this.ed;
     if (!ed.isEditable() || !ed.sel || !ed.doc) return;
+    if (ed.doc.trackAs) return ed.refuse();
     this.dialog?.remove();
     const t = (s: string): string => ed.tr(s);
     const [a, b] = selRange(ed.doc, ed.sel);

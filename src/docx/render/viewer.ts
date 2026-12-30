@@ -56,11 +56,12 @@ export class DocxViewer implements OfficeEditor {
   /** Load timings (ms) of the last load(): parse, first layout, first paint. */
   metrics = { read: 0, layout: 0, paint: 0 };
   protected mode: EditorMode;
-  protected dirty = false;
   protected t: (s: string) => string;
   private statusPage: HTMLElement;
   private statusWords: HTMLElement;
   private statusZoom: HTMLElement;
+  /** The page in view and the number of pages, as last told to the host. */
+  private at = { page: 0, pages: 0 };
   private findInput: HTMLInputElement;
   private findCount: HTMLElement;
   private wordTimer: ReturnType<typeof setTimeout> | null = null;
@@ -119,9 +120,7 @@ export class DocxViewer implements OfficeEditor {
 
     this.root = h('div', { class: 'snx-docx-root' });
     // Own full-height flex column: hosts may be display:block (the <snx-office> element sets that inline).
-    this.app = h('div', { class: 'snx-docx-app' });
-    if (!options.hideToolbar) this.app.append(this.toolbar.el);
-    this.app.append(this.root, this.statusbar);
+    this.app = h('div', { class: 'snx-docx-app' }, ...(options.hideToolbar ? [this.root] : [this.toolbar.el, this.root, this.statusbar]));
     host.append(this.app);
     this.toolbar.setValue('zoom', '1');
     host.dataset['mode'] = this.mode;
@@ -150,7 +149,7 @@ export class DocxViewer implements OfficeEditor {
   setDocument(doc: DocxDocument): void {
     this.teardownDoc();
     this.doc = doc;
-    this.dirty = false;
+    this.at = { page: 0, pages: 0 };
     this.undoManager.clear();
     const engine = new LayoutEngine(doc, { measurer: this.options.measurer ?? defaultMeasurer() });
     this.engine = engine;
@@ -174,7 +173,8 @@ export class DocxViewer implements OfficeEditor {
   async save(): Promise<Uint8Array> {
     if (!this.doc) throw new Error('No document loaded');
     const bytes = writeDocx(this.doc);
-    this.setDirty(false);
+    this.undoManager.markSaved();
+    this.emitter.emit('change', { dirty: false });
     this.emitter.emit('save', { bytes, mime: MIME.docx, fileName: this.options.fileName ?? 'document.docx' });
     return bytes;
   }
@@ -208,7 +208,7 @@ export class DocxViewer implements OfficeEditor {
   }
 
   isDirty(): boolean {
-    return this.dirty;
+    return !this.undoManager.isSaved();
   }
 
   undo(): void {
@@ -247,6 +247,11 @@ export class DocxViewer implements OfficeEditor {
     return this.find_.matches.length;
   }
 
+  goToPage(page: number): void {
+    this.engine?.ensure(page + 1);
+    this.view?.scrollToPage(page - 1);
+  }
+
   /** Move to the next (+1) or previous (-1) match. */
   findStep(dir: 1 | -1): void {
     const n = this.find_.matches.length;
@@ -271,7 +276,10 @@ export class DocxViewer implements OfficeEditor {
   }
 
   on<K extends keyof EditorEvents>(type: K, fn: (e: EditorEvents[K]) => void): () => void {
-    return this.emitter.on(type, fn);
+    const off = this.emitter.on(type, fn);
+    // The first page is shown before the host gets the editor, so a new listener is told where the view is.
+    if (type === 'page' && this.at.pages) (fn as (e: EditorEvents['page']) => void)(this.at);
+    return off;
   }
 
   // ------------------------------------------------------------------ for editing layers
@@ -302,12 +310,6 @@ export class DocxViewer implements OfficeEditor {
         this.view.refreshOverlays();
       }, 300);
     }
-  }
-
-  setDirty(d: boolean): void {
-    if (this.dirty === d) return;
-    this.dirty = d;
-    this.emitter.emit('change', { dirty: d });
   }
 
   /** Pages currently intersecting the viewport. */
@@ -382,9 +384,14 @@ export class DocxViewer implements OfficeEditor {
     const cur = Math.min(total, this.currentPage() + 1);
     this.statusPage.textContent = `${this.t('Page')} ${cur} ${this.t('of')} ${total}${engine.done ? '' : '…'}`;
     this.statusZoom.textContent = Math.round(this.getZoom() * 100) + '%';
+    // Told once the pages are laid out: the count is only right then.
+    if (!engine.done || (cur === this.at.page && total === this.at.pages)) return;
+    this.at = { page: cur, pages: total };
+    this.emitter.emit('page', this.at);
   }
 
   private scheduleWordCount(delay: number): void {
+    if (this.options.hideToolbar) return;
     if (this.wordTimer) clearTimeout(this.wordTimer);
     this.wordTimer = setTimeout(() => {
       this.wordTimer = null;
@@ -430,6 +437,7 @@ export class DocxViewer implements OfficeEditor {
     const mod = e.ctrlKey || e.metaKey;
     if (!mod) return;
     const k = e.key.toLowerCase();
+    if (this.options.hideToolbar && k !== 'p') return;
     if (k === 'f') {
       e.preventDefault();
       this.findInput.focus();
