@@ -49,14 +49,14 @@
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
-  "license": "UNLICENSED",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/shipthisco/snx-office.git"
   },
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
-    "access": "restricted"
+    "access": "public"
   },
   "engines": {
     "node": ">=20"
