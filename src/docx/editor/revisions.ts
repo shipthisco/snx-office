@@ -217,7 +217,7 @@ export function changedWords(was: string, now: string): [from: number, to: numbe
  */
 export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string, typed?: RunProps, drawn?: string): EditResult {
   const p = getParagraph(doc, para);
-  const met = p.drawn !== drawn && p.drawn ? p.drawn : [...drawnRanges(p.inlines)].find(([, [a, b]]) => (from === to ? a < from && from < b : a < to && from < b))?.[0];
+  const met = p.drawn !== drawn && p.drawn ? p.drawn : drawnRanges(p.inlines).find(([, [a, b]]) => (from === to ? a < from && from < b : a < to && from < b))?.[0];
   if (met) return { inverse: [], changes: [], caret: { para, offset: from }, met };
   const stamp = ` w:author="${escapeXml(author)}" w:date="${new Date().toISOString().slice(0, 19)}Z"`;
   const mine = (i: Inline): boolean => i.type === 'wrap' && revisionAuthor(i.before) === author;
@@ -230,7 +230,7 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
         changed = true;
       } else if (i.type === 'hyperlink' || (i.type === 'wrap' && !DEL.has(i.tag))) {
         const children = strike(i.children);
-        if (children.length) out.push({ ...i, children });
+        if (children.length || drawn) out.push({ ...i, children });
         group = null;
       } else if (i.type === 'wrap' || i.type === 'bookmarkStart' || i.type === 'bookmarkEnd' || (i.type === 'raw' && !i.inRun)) {
         out.push(i);
@@ -260,16 +260,16 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
       }
       pos += len;
     }
-    const [head, rest] = splitInlines(list, a);
-    const [mid, tail] = splitInlines(rest, b - a);
+    const [head, rest] = splitInlines(list, a, drawn);
+    const [mid, tail] = splitInlines(rest, b - a, drawn);
     const was = paragraphText(mid);
     // Around a field or someone else's change the quote is struck whole: words alone would not show what is left.
     const whole = !drawn || was.includes(OBJECT_CHAR) || mid.some((i) => i.type === 'wrap');
     const inside: Inline[] = [];
     let [left, at] = [mid, 0];
     for (const [x, y, words] of whole ? [[0, was.length, text] as const] : changedWords(was, text)) {
-      const [same, more] = splitInlines(left, x - at);
-      const [old, after] = splitInlines(more, y - x);
+      const [same, more] = splitInlines(left, x - at, drawn);
+      const [old, after] = splitInlines(more, y - x, drawn);
       // An earlier insertion by someone else keeps its w:ins around the new w:del, as Word writes it.
       inside.push(...same, ...strike(old));
       // Text that was all struck already is not replaced again: a second Replace on it adds nothing.

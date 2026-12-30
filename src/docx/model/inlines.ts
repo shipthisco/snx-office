@@ -94,9 +94,9 @@ function withChildren<T extends Inline & { children: Inline[] }>(c: T, children:
 
 /**
  * Split at `offset`. Zero-length inlines exactly at the offset go right, except bookmarkEnd which goes left.
- * Containers straddling the offset are split into two containers with the same attributes.
+ * Containers straddling the offset are split into two containers with the same attributes; with `drawn` the second is marked as cut.
  */
-export function splitInlines(list: Inline[], offset: number): [Inline[], Inline[]] {
+export function splitInlines(list: Inline[], offset: number, drawn?: string): [Inline[], Inline[]] {
   const left: Inline[] = [];
   const right: Inline[] = [];
   let pos = 0;
@@ -118,9 +118,9 @@ export function splitInlines(list: Inline[], offset: number): [Inline[], Inline[
     } else if (it.type === 'raw') {
       left.push(it); // raw stand-ins are atomic: keep whole on the left
     } else if (it.type === 'hyperlink' || it.type === 'wrap') {
-      const [a, b] = splitInlines(it.children, at);
+      const [a, b] = splitInlines(it.children, at, drawn);
       left.push(withChildren(it, a));
-      right.push(withChildren(it, b));
+      right.push(drawn ? { ...it, children: b, cut: true } : withChildren(it, b));
     } else {
       left.push(it);
     }
@@ -257,33 +257,21 @@ export function withoutDrawn(list: Inline[]): Inline[] {
       out.push(children === i.children ? i : withChildren(i, children));
     } else out.push(i);
   }
-  if (arraysSame(out, list)) return list;
-  // Drawing splits a link or an earlier change that the quote covers in part, and what stands in them: one again.
-  const join = (pieces: Inline[]): Inline[] => {
-    const whole: Inline[] = [];
-    for (const i of pieces) {
-      const prev = whole[whole.length - 1];
-      if (prev && 'children' in prev && 'children' in i && deepEqual(withChildren(prev, []), withChildren(i, []))) {
-        whole[whole.length - 1] = withChildren(prev, join([...prev.children, ...i.children]));
-      } else whole.push(i);
-    }
-    return whole;
-  };
-  return normalizeInlines(join(out));
+  return arraysSame(out, list) ? list : normalizeInlines(out);
 }
 
-/** The offsets each drawn change covers, by mark id: its whole quote with the new words, or its added paragraph's text. */
-export function drawnRanges(list: Inline[], pos = 0, out = new Map<string, [number, number]>()): Map<string, [number, number]> {
+/** Each drawn change's mark id and the offsets it covers: its whole quote with the new words, or its added paragraph's text. */
+export function drawnRanges(list: Inline[], pos = 0, out: [string, [number, number]][] = []): [string, [number, number]][] {
   for (const i of list) {
     const end = pos + inlineLength(i);
-    if (i.type === 'wrap' && i.drawn) out.set(i.drawn, [pos, end]);
+    if (i.type === 'wrap' && i.drawn) out.push([i.drawn, [pos, end]]);
     else if (i.type === 'hyperlink' || i.type === 'wrap') drawnRanges(i.children, pos, out);
     pos = end;
   }
   return out;
 }
 
-/** Merge adjacent text runs with equal props and drop empty text runs (recursively). */
+/** Merge adjacent text runs with equal props, and what drawing cut in two, and drop empty text runs (recursively). */
 export function normalizeInlines(list: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const it0 of list) {
@@ -296,6 +284,10 @@ export function normalizeInlines(list: Inline[]): Inline[] {
     const prev = out[out.length - 1];
     if (it.type === 'text' && prev && prev.type === 'text' && sameProps(prev.props, it.props)) {
       out[out.length - 1] = { ...prev, text: prev.text + it.text };
+      continue;
+    }
+    if (prev && 'children' in prev && 'children' in it && it.cut && deepEqual({ ...prev, children: [], cut: true }, withChildren(it, []))) {
+      out[out.length - 1] = withChildren(prev, normalizeInlines([...prev.children, ...it.children]));
       continue;
     }
     out.push(it);

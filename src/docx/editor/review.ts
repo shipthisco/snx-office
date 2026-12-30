@@ -99,12 +99,11 @@ export class ReviewController {
   /** Accept or reject every tracked change (one undo step). */
   resolveAll(mode: 'accept' | 'reject'): boolean {
     const ed = this.ed;
-    if (!ed.isEditable() || !ed.doc) return false;
+    if (!ed.isEditable() || !ed.doc || !this.revisionCount()) return false;
     const at = ed.sel ? filePos(ed.doc, ed.sel.focus) : undefined;
     const taken = this.draw([]);
     const r = resolveAllRevisions(ed.doc, mode);
     const changes = [...taken, ...r.changes, ...this.draw()];
-    if (!r.inverse.length) ed.relayout(changes);
     return ed.apply({ ...r, changes }, { label: mode === 'accept' ? 'Accept all changes' : 'Reject all changes', caret: r.caret ?? (at && drawnPos(ed.doc, at)) });
   }
 
@@ -184,7 +183,8 @@ export class ReviewController {
       } else if (inlines !== p.inlines) tx.apply({ op: 'setInlines', para: p.id, inlines });
     }
     for (const { id, quote, paragraph, change } of marks) {
-      const m = change && findQuote(doc, quote, paragraph);
+      // Without an id it could not be told from a real change and taken back.
+      const m = id && change && findQuote(doc, quote, paragraph);
       if (!m) continue;
       if (change.mode === 'insert_after') {
         const p = getParagraph(doc, m.para);

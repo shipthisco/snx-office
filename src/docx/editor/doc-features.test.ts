@@ -789,6 +789,11 @@ describe('a change drawn for a mark', () => {
     A.typeText(ed, 'x');
     expect([refused, clicked]).toEqual([['a'], ['a']]);
     expect(reads()).toContain('Payment within 60 days');
+    // Two marks of one id are both kept from typing.
+    ed.review.setMarks([['30', '60'], ['days', 'weeks']].map(([quote, text]) => ({ ...SIXTY, quote, change: { text } })));
+    ed.setSelection({ para: p.id, offset: at('60') + 1 });
+    A.typeText(ed, 'x');
+    expect(refused).toEqual(['a', 'a']);
     ed.destroy();
   });
 
@@ -799,19 +804,22 @@ describe('a change drawn for a mark', () => {
     ed.destroy();
   });
 
-  it('leaves whole what it cuts or strikes: an insertion in a link, two of the author, a simple field', async () => {
+  it('leaves whole what it cuts or strikes, and apart what only touches: insertions, links, a simple field', async () => {
     const { ed, p, xml } = await drawing();
     const ins = (id: number, author: string, text: string): Inline =>
       ({ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${id}" w:author="${author}">`, after: '</w:ins>', children: para(text).inlines });
     const inlines: Inline[] = [
       ins(91, 'Shipthis', 'Terms. '), ins(92, 'Shipthis', 'Page '), { type: 'field', simple: true, instr: 'PAGE', props: {}, result: para('7').inlines },
-      ...para(' names ').inlines, { type: 'hyperlink', anchor: 'fees', attrs: '', children: [...para('the ').inlines, ins(93, 'Ben Finance', 'agreed fees')] }, ...para(' in full.').inlines,
+      ...para(' names ').inlines, { type: 'hyperlink', anchor: 'none', attrs: '', children: [] }, { type: 'hyperlink', anchor: 'fees', attrs: '', children: [...para('the ').inlines, ins(93, 'Ben Finance', 'agreed fees ')] },
+      { type: 'hyperlink', anchor: 'fees', attrs: '', children: para('in full and on time').inlines }, ...para('.').inlines,
     ];
     applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]);
     const [before, count] = [await xml(), countRevisions(ed.doc!)];
-    expect(ed.review.setMarks([{ id: 'a', quote: '7 names the agreed', color: 'red', change: { text: '8 lists the usual' } }])).toEqual([]);
-    expect(p.inlines).not.toEqual(inlines);
+    const marks = [['7 names the agreed', '8 lists the usual'], ['in full and on time.', 'in part and on time.']].map(([quote, text]) => ({ id: quote, quote, color: 'red', change: { text } }));
+    expect(ed.review.setMarks(marks)).toEqual([]);
+    expect(pieces(p.inlines)).toEqual(['-\ufffc names ', '-the ', '-agreed', '+8 lists the usual', '-full', '+part']);
     expect([await xml(), countRevisions(ed.doc!)]).toEqual([before, count]);
+    expect(serialize(ed.doc!, [p]).json).not.toContain('"cut"');
     ed.review.setMarks([]);
     expect(p.inlines).toEqual(inlines);
     ed.destroy();
@@ -822,11 +830,28 @@ describe('a change drawn for a mark', () => {
     doc.dirtyParts.add(doc.mainPart);
     const ed = await loaded(writeDocx(doc), { track: true, author: 'Shipthis' });
     const [p] = bodyParas(ed);
+    const note: Inline = { type: 'raw', xml: '<w:footnoteReference w:id="2"/>', inRun: true, props: {}, text: '10' };
+    applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [...para('Pay in 30 days and').inlines, note, ...para(' keep a copy.').inlines] }]);
     const draw = (days: string) => ed.review.setMarks([{ id: 'a', quote: 'Pay in 30 days', color: 'red', change: { text: `Pay in ${days} days` } }]);
     ed.setSelection({ para: p.id, offset: paragraphText(p).indexOf('keep') });
     for (const step of [() => draw('sixty'), () => A.typeText(ed, 'always '), () => draw('5'), () => ed.undo(), () => ed.redo(), () => ed.review.setMarks([])]) {
       step();
       expect(paragraphText(p).slice(ed.sel!.focus.offset)).toBe('keep a copy.');
+    }
+    // Also inside the clause itself, before and after the words that differ.
+    for (const word of ['Pay', 'days', 'and']) {
+      ed.setSelection({ para: p.id, offset: paragraphText(p).indexOf(word) });
+      for (const step of [() => draw('sixty'), () => draw('5'), () => ed.review.setMarks([])]) {
+        step();
+        expect(paragraphText(p).slice(ed.sel!.focus.offset)).toMatch(new RegExp(`^${word}`));
+      }
+    }
+    // A selection stays one, here from the middle of the note's number, also when it is asked to accept and there is nothing.
+    const [from, to] = ['0 always', ' a copy'].map((words) => ({ para: p.id, offset: paragraphText(p).indexOf(words) }));
+    ed.setSelection(from, to);
+    for (const step of [() => draw('sixty'), () => ed.review.setMarks([])]) {
+      step();
+      expect([ed.sel!.anchor, ed.sel!.focus].map((end) => paragraphText(p).slice(end.offset))).toEqual(['0 always keep a copy.', ' a copy.']);
     }
     // An added clause is not in the file: from there it goes to the end of the paragraph before, when the clause is drawn again or gone.
     const add = (...texts: string[]) => ed.review.setMarks(texts.map((text) => ({ id: text, quote: 'keep a copy', color: 'red', change: { text, mode: 'insert_after' as const } })));
@@ -836,6 +861,12 @@ describe('a change drawn for a mark', () => {
       step();
       expect(ed.sel!.focus).toEqual({ para: p.id, offset: paragraphLength(p) });
     }
+    expect(paragraphText(p)).toBe('Pay in 30 days and10 keep a copy.');
+    // Nothing is left to reject, so nothing moves.
+    draw('sixty');
+    ed.setSelection({ para: p.id, offset: 5 }, { para: p.id, offset: 12 });
+    const sel = ed.sel;
+    expect([ed.review.resolveAll('reject'), ed.sel]).toEqual([false, sel]);
     ed.destroy();
   });
 
@@ -872,12 +903,21 @@ describe('a change drawn for a mark', () => {
     ed.destroy();
   });
 
+  it('is not drawn for a mark without an id, as it could not be told from a real change', async () => {
+    const { ed, xml } = await drawing();
+    const before = await xml();
+    expect(ed.review.setMarks([{ ...SIXTY, id: '' }])).toEqual([]);
+    expect(await xml()).toBe(before);
+    ed.destroy();
+  });
+
   it('leaves a file nobody typed in as it was read', async () => {
     const { ed } = await tracking();
     const bytes = await ed.save();
     ed.review.setMarks([SIXTY]);
     expect(ed.doc!.dirtyParts.size).toBe(0);
-    expect(await ed.save()).toEqual(bytes);
+    // Unpacked: the zip itself holds the time of the save.
+    expect(unzipSync(await ed.save())).toEqual(unzipSync(bytes));
     ed.destroy();
   });
 

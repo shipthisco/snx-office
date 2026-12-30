@@ -4,7 +4,7 @@
  */
 import type { Change, DocxDocument, EditResult, Op, ParaProps, Paragraph, Pos, RunProps, StyleResolver } from '../model';
 import {
-  applyPatch, comparePos, deleteRange, drawnRanges, ensureList, getParagraph, inlinesLength, insertBreak, insertHyperlink,
+  applyPatch, comparePos, deleteRange, ensureList, getParagraph, inlinesLength, insertBreak, insertHyperlink,
   insertText, isBulletList, locate, mergeParagraphs, orderPos, paragraphLength, paragraphText, paragraphsInRange, propsAt,
   setParagraphProps, splitInlines, splitParagraph, withoutDrawn, type Patch,
 } from '../model';
@@ -260,7 +260,8 @@ export function filePos(doc: DocxDocument, pos: Pos): Pos {
   if (b?.type !== 'p') return pos;
   const prev = b.drawn && adjacentPara(doc, b.id, -1);
   if (prev) return filePos(doc, { para: prev.id, offset: paragraphLength(prev) });
-  return { para: pos.para, offset: inlinesLength(withoutDrawn(splitInlines(b.inlines, pos.offset)[0])) };
+  const [left] = splitInlines(b.inlines, pos.offset);
+  return { para: pos.para, offset: pos.offset - inlinesLength(left) + inlinesLength(withoutDrawn(left)) };
 }
 
 /** Where a position of filePos is now, among the words drawn. */
@@ -268,10 +269,8 @@ export function drawnPos(doc: DocxDocument, pos: Pos): Pos {
   const b = doc.index.blocks.get(pos.para);
   let { offset } = pos;
   if (b?.type === 'p') {
-    for (const [, end] of drawnRanges(b.inlines).values()) {
-      const inFile = filePos(doc, { para: pos.para, offset: end }).offset;
-      if (inFile <= pos.offset) offset = pos.offset + end - inFile;
-    }
+    const end = paragraphLength(b);
+    while (offset < end && filePos(doc, { para: pos.para, offset: offset + 1 }).offset <= pos.offset) offset++;
   }
   return clampPos(doc, { para: pos.para, offset });
 }
