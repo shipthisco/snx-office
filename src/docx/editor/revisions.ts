@@ -8,7 +8,7 @@
  * - commentRanges: where each comment's range starts and ends, from the comment markers kept as raw inlines.
  */
 import type { Block, DocxDocument, Inline, ParaProps, Paragraph, Pos, RawChild, RunProps } from '../model';
-import { OBJECT_CHAR, Tx, drawnRanges, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphText, paragraphs, propsAt, splitInlines, withoutDrawn, type EditResult, type Patch } from '../model';
+import { OBJECT_CHAR, Tx, deepEqual, drawnRanges, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphText, paragraphs, propsAt, splitInlines, withoutDrawn, type EditResult, type Patch } from '../model';
 import { escapeXml } from '../../core/xml';
 import { revisionAuthor, scanXml, type XEl } from '../io/xml-scan';
 import { readParaProps, readRunProps } from '../io/read-props';
@@ -246,19 +246,24 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
     }
     return out;
   };
-  const rewrite = (list: Inline[], a: number, b: number): Inline[] => {
+  // `after` is what follows the list in a container that drawing cut in two.
+  const rewrite = (list: Inline[], a: number, b: number, after: Inline[] = []): Inline[] => {
     // A hyperlink or content control holding the whole range is edited inside, not split in two.
     let pos = 0;
     for (let k = 0; k < list.length; k++) {
       const it = list[k];
-      const len = inlineLength(it);
-      const holds = a < b ? pos <= a && b <= pos + len : pos < a && a < pos + len;
-      if (holds && (it.type === 'hyperlink' || (it.type === 'wrap' && !INS.has(it.tag) && !DEL.has(it.tag)))) {
-        const copy = list.slice();
-        copy[k] = { ...it, children: rewrite(it.children, a - pos, b - pos) };
-        return copy;
+      const end = pos + inlineLength(it);
+      if (it.type === 'hyperlink' || (it.type === 'wrap' && !INS.has(it.tag) && !DEL.has(it.tag))) {
+        const next: Inline | undefined = withoutDrawn(k + 1 < list.length ? [list[k + 1]] : after)[0];
+        const half = next && 'children' in next && deepEqual({ ...it, children: [], cut: true }, { ...next, children: [] }) ? next.children : undefined;
+        // A caret at its edge is inside only where drawing cut it there.
+        if (pos <= a && b <= end && (a < b || ((pos < a || it.cut) && (a < end || half)))) {
+          const copy = list.slice();
+          copy[k] = { ...it, children: rewrite(it.children, a - pos, b - pos, half) };
+          return copy;
+        }
       }
-      pos += len;
+      pos = end;
     }
     const [head, rest] = splitInlines(list, a, drawn);
     const [mid, tail] = splitInlines(rest, b - a, drawn);
@@ -288,7 +293,7 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
     for (const it of [...head, ...inside, ...tail]) {
       const prev = out[out.length - 1];
       if (it.type === 'wrap' && prev?.type === 'wrap' && prev.tag === it.tag && (it.tag === 'w:ins' || it.tag === 'w:del') && mine(prev) && mine(it)) {
-        out[out.length - 1] = { ...prev, children: normalizeInlines([...prev.children, ...it.children]) };
+        out[out.length - 1] = { ...(it.cut ? it : prev), children: normalizeInlines([...prev.children, ...it.children]) };
       } else out.push(it);
     }
     return out;

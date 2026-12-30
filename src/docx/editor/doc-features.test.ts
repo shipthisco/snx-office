@@ -7,7 +7,7 @@ import { pythonDocxOpens, writeScratch } from '../io/test-util';
 import { StyleResolver, applyOps, computeLabels, ensureList, getContainer, paragraphLength, paragraphText, paragraphs, plainText, sections, type Inline, type Paragraph, type WrapperInline } from '../model';
 import { docWith, para, words } from '../layout/test-doc';
 import * as A from './actions';
-import { serialize } from './clipboard';
+import { fragment, serialize } from './clipboard';
 import { DocxEditor } from './editor';
 import { reviewDocx } from './test-fixtures';
 import { commentRanges, countRevisions } from './revisions';
@@ -819,9 +819,61 @@ describe('a change drawn for a mark', () => {
     expect(ed.review.setMarks(marks)).toEqual([]);
     expect(pieces(p.inlines)).toEqual(['-\ufffc names ', '-the ', '-agreed', '+8 lists the usual', '-full', '+part']);
     expect([await xml(), countRevisions(ed.doc!)]).toEqual([before, count]);
-    expect(serialize(ed.doc!, [p]).json).not.toContain('"cut"');
     ed.review.setMarks([]);
     expect(p.inlines).toEqual(inlines);
+    ed.destroy();
+  });
+
+  it('leaves a link and an own insertion whole when one types where drawing cut them', async () => {
+    const { ed, p } = await drawing();
+    const own: Inline = { type: 'wrap', tag: 'w:ins', before: '<w:ins w:id="91" w:author="Shipthis">', after: '</w:ins>', children: para('and all duties').inlines };
+    const link: Inline = { type: 'hyperlink', anchor: 'fees', attrs: '', children: para('the agreed fees').inlines };
+    const inlines = [...para('Pay ').inlines, link, ...para(' now ').inlines, own, ...para(' in full.').inlines];
+    for (const [quote, word] of [['Pay the agreed', ' fees'], ['agreed fees now', 'agreed'], ['now and all', ' duties'], ['duties in full', 'duties']]) {
+      ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]).changes);
+      const count = countRevisions(ed.doc!);
+      ed.review.setMarks([{ id: 'a', quote, color: 'red', change: { text: 'Something else' } }]);
+      ed.setSelection({ para: p.id, offset: paragraphText(p).indexOf(word) });
+      A.typeText(ed, 'X');
+      ed.review.setMarks([]);
+      expect(paragraphText(p)).toBe('Pay the agreed fees now and all duties in full.'.replace(word, 'X' + word));
+      expect(p.inlines.map((i) => i.type)).toEqual(['text', 'hyperlink', 'text', 'wrap', 'text']);
+      expect(countRevisions(ed.doc!)).toBe(count + (quote.includes('agreed') ? 1 : 0));
+    }
+    // In a link in a content control as well, and formatted as the link is, not as the words drawn beside it.
+    const blue = { ...link, children: [{ type: 'text', text: 'the agreed fees', props: { color: '0000FF' } }] } as Inline;
+    const control: Inline = { type: 'wrap', tag: 'w:sdt', before: '<w:sdt><w:sdtContent>', after: '</w:sdtContent></w:sdt>', children: [...para('Pay ').inlines, blue] };
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [control, ...para(' now').inlines] }]).changes);
+    ed.review.setMarks([{ id: 'a', quote: 'agreed fees now', color: 'red', change: { text: 'Something else' } }]);
+    ed.setSelection({ para: p.id, offset: 'Pay the '.length });
+    A.typeText(ed, 'X');
+    ed.review.setMarks([]);
+    expect(p.inlines).toMatchObject([{ tag: 'w:sdt', children: [{}, { anchor: 'fees', children: [{ text: 'the ' }, { tag: 'w:ins', children: [{ text: 'X', props: { color: '0000FF' } }] }, { text: 'agreed fees' }] }] }, { text: ' now' }]);
+    // After a whole link it stays outside, also where the drawn words begin there and cut another link.
+    const other: Inline = { type: 'hyperlink', anchor: 'duties', attrs: '', children: para('all the duties').inlines };
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [link, other, ...para(' now').inlines] }]).changes);
+    ed.review.setMarks([{ id: 'a', quote: 'all the duties now', color: 'red', change: { text: 'all no duties now' } }]);
+    ed.setSelection({ para: p.id, offset: 'the agreed fees'.length });
+    A.typeText(ed, 'X');
+    ed.review.setMarks([]);
+    expect(p.inlines.map((i) => ('children' in i ? plainText(i.children) : ''))).toEqual(['the agreed fees', 'X', 'all the duties', '']);
+    ed.destroy();
+  });
+
+  it('is copied as the words one reads: pasted where nothing is tracked, it is no change of anyone', async () => {
+    const { ed, p, at } = await drawing();
+    ed.review.setMarks([SIXTY, { id: 'b', quote: 'Payment within 30 days', color: 'red', change: { text: 'No set-off.', mode: 'insert_after' } }]);
+    const added = bodyParas(ed).find((x) => x.drawn)!;
+    for (const [from, to, reads] of [[0, at(' days') + 5, 'Payment within 60 days'], [at('60'), at('60') + 2, '60']] as const) {
+      const plain = await loaded(writeDocx(docWith([para('')])));
+      const data = serialize(ed.doc!, fragment(ed.doc!, { anchor: { para: p.id, offset: from }, focus: { para: p.id, offset: to } }));
+      plain.setSelection({ para: bodyParas(plain)[0].id, offset: 0 });
+      plain.input.pasteData(data);
+      expect(bodyParas(plain).map((x) => paragraphText(x)).join('')).toContain(reads);
+      expect(countRevisions(plain.doc!)).toBe(0);
+      plain.destroy();
+    }
+    expect(serialize(ed.doc!, [added]).json).toBe('');
     ed.destroy();
   });
 

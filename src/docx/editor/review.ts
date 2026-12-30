@@ -25,6 +25,7 @@ interface Anchor {
 
 /** A passage to highlight. With `change`, and where typing is tracked, the words that differ are drawn there as a tracked change. */
 export interface Mark {
+  /** Its own: a click, a refused edit and showMark name the mark by it. */
   id: string;
   quote: string;
   paragraph?: number;

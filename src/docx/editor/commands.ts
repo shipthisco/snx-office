@@ -63,8 +63,10 @@ function clearSel(doc: DocxDocument, s: Sel): { r: EditResult | null; pos: Pos }
 
 /** Run props new text gets at `pos`: an empty paragraph uses its mark props; `pending` toggles apply on top. */
 export function typingProps(doc: DocxDocument, pos: Pos, pending?: Patch<RunProps> | null): RunProps {
-  const p = getParagraph(doc, pos.para);
-  let props: RunProps = p.inlines.length === 0 && p.props.rPr ? p.props.rPr : propsAt(p.inlines, pos.offset);
+  // As the file reads there: words drawn beside the caret lend it no formatting.
+  const { para, offset } = filePos(doc, pos);
+  const p = getParagraph(doc, para);
+  let props: RunProps = p.inlines.length === 0 && p.props.rPr ? p.props.rPr : propsAt(withoutDrawn(p.inlines), offset);
   if (pending && Object.keys(pending).length) props = applyPatch(props, pending);
   return props;
 }
@@ -268,9 +270,11 @@ export function filePos(doc: DocxDocument, pos: Pos): Pos {
 export function drawnPos(doc: DocxDocument, pos: Pos): Pos {
   const b = doc.index.blocks.get(pos.para);
   let { offset } = pos;
-  if (b?.type === 'p') {
-    const end = paragraphLength(b);
-    while (offset < end && filePos(doc, { para: pos.para, offset: offset + 1 }).offset <= pos.offset) offset++;
+  let end = b?.type === 'p' ? paragraphLength(b) : offset;
+  while (offset < end) {
+    const mid = Math.ceil((offset + end) / 2);
+    if (filePos(doc, { para: pos.para, offset: mid }).offset <= pos.offset) offset = mid;
+    else end = mid - 1;
   }
   return clampPos(doc, { para: pos.para, offset });
 }
