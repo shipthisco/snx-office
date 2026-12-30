@@ -36,7 +36,8 @@ interface Ctx {
 
 /** Export a whole document. */
 export function docToHtml(doc: DocxDocument, opts: HtmlExportOptions = {}): string {
-  const body = blocksToHtml(doc, fileBlocks(doc.body.blocks), opts);
+  const file = { ...doc, body: { ...doc.body, blocks: fileBlocks(doc.body.blocks) } };
+  const body = blocksToHtml(file, file.body.blocks, opts);
   if (!opts.standalone) return body;
   const title = esc(opts.title ?? 'Document');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>` +

@@ -9,7 +9,7 @@ import type { Change, DocComment, Pos } from '../model';
 import { Tx, drawnRanges, emptyParagraph, getParagraph, locate, paragraphs, propsAt, withoutDrawn } from '../model';
 import type { PageLayout } from '../layout';
 import type { OverlayRect } from '../render/view';
-import { clampPos, isCollapsed } from './commands';
+import { drawnPos, filePos, isCollapsed } from './commands';
 import type { DocxEditor } from './editor';
 import { findQuote, type FindMatch } from '../render/find';
 import { pageSelection, selInfo, type SelInfo } from './overlay';
@@ -100,14 +100,12 @@ export class ReviewController {
   resolveAll(mode: 'accept' | 'reject'): boolean {
     const ed = this.ed;
     if (!ed.isEditable() || !ed.doc) return false;
+    const at = ed.sel ? filePos(ed.doc, ed.sel.focus) : undefined;
     const taken = this.draw([]);
     const r = resolveAllRevisions(ed.doc, mode);
     const changes = [...taken, ...r.changes, ...this.draw()];
-    if (!r.inverse.length) {
-      ed.relayout(changes);
-      return false;
-    }
-    return ed.apply({ ...r, changes }, { label: mode === 'accept' ? 'Accept all changes' : 'Reject all changes', caret: r.caret ?? ed.sel?.focus });
+    if (!r.inverse.length) ed.relayout(changes);
+    return ed.apply({ ...r, changes }, { label: mode === 'accept' ? 'Accept all changes' : 'Reject all changes', caret: r.caret ?? (at && drawnPos(ed.doc, at)) });
   }
 
   private scheduleRefresh(): void {
@@ -159,11 +157,11 @@ export class ReviewController {
     const [before, after] = [this.marks, marks].map((list) =>
       JSON.stringify(list.filter((mark) => mark.change).map(({ id, quote, paragraph, change }) => [id, quote, paragraph, change]))
     );
-    this.marks = marks.map((mark) => ({ ...mark, info: null }));
+    this.marks = marks.map((mark) => ({ ...mark, change: mark.change && { ...mark.change }, info: null }));
     if (before !== after) {
+      const at = doc && sel && [filePos(doc, sel.anchor), filePos(doc, sel.focus)];
       this.ed.relayout(this.draw());
-      // The caret may have stood in a change that is gone.
-      if (doc && sel) this.ed.setSelection(clampPos(doc, sel.anchor), clampPos(doc, sel.focus), { keepPending: true });
+      if (at) this.ed.setSelection(drawnPos(doc, at[0]), drawnPos(doc, at[1]), { keepPending: true });
     }
     this.refresh();
     return this.marks.filter((mark) => !mark.info).map((mark) => mark.id);

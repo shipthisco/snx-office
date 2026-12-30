@@ -138,7 +138,8 @@ function inlineXml(ctx: WriteCtx, i: Inline, deleted: boolean): string {
 }
 
 function fieldXml(ctx: WriteCtx, f: FieldInline, deleted: boolean): string {
-  if (f.simple) {
+  // Word does not take w:fldSimple inside a deletion.
+  if (f.simple && !deleted) {
     const open = tag('w:fldSimple', { 'w:instr': f.instr }).slice(0, -2) + (f.attrs ?? '');
     return `${open}>${inlinesXml(ctx, f.result, deleted)}</w:fldSimple>`;
   }

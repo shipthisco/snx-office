@@ -13,7 +13,7 @@ import { caretRect, findLine, hitTest, partOf } from '../layout';
 import { DocxViewer, type DocxViewerOptions } from '../render/viewer';
 import { findQuote } from '../render/find';
 import { trackedReplace } from './revisions';
-import { clampPos, isCollapsed, selParagraphs, selRange, type Sel } from './commands';
+import { clampPos, drawnPos, filePos, isCollapsed, selParagraphs, selRange, type Sel } from './commands';
 import { caretX, docEnd, docStart, edgeParagraph, lineEdge, moveChar, moveVertical, moveWord, wordAt } from './nav';
 import { CaretView, pageSelection, selInfo, type SelInfo } from './overlay';
 import { InputController } from './input';
@@ -73,7 +73,7 @@ export class DocxEditor extends DocxViewer {
   lastEditMs = 0;
   private goalX: number | null = null;
   private info: SelInfo | null = null;
-  /** Start of the ordered selection, captured when the selection is set (the model may change before apply()). */
+  /** Start of the ordered selection as filePos counts it, captured when the selection is set (the model may change before apply()). */
   private selFrom: Pos | null = null;
   private undoAcc: { changes: Change[]; caret?: Pos } | null = null;
   private uiRaf = 0;
@@ -182,7 +182,7 @@ export class DocxEditor extends DocxViewer {
     if (opts.page != null) this.selPage = opts.page;
     const hadRange = !!this.info;
     this.info = selInfo(doc, this.sel);
-    this.selFrom = this.info ? this.info.from : focus;
+    this.selFrom = filePos(doc, this.info ? this.info.from : focus);
     if (hadRange || this.info) this.view?.refreshOverlays();
     this.paintCaret(!!opts.scroll);
     this.scheduleUi();
@@ -376,7 +376,7 @@ export class DocxEditor extends DocxViewer {
     // The command already ran: the old selection may reference merged-away paragraphs, so use the start captured
     // when that selection was set rather than re-ordering it now.
     const before = this.selFrom ?? undefined;
-    const cmd = makeUndoCommand(doc, r, (changes, caret) => this.onHistory(changes, caret), {
+    const cmd = makeUndoCommand(doc, { ...r, caret: r.caret && filePos(doc, r.caret) }, (changes, caret) => this.onHistory(changes, caret), {
       label: opts.label,
       mergeKey: opts.merge,
       caretBefore: before,
@@ -449,7 +449,7 @@ export class DocxEditor extends DocxViewer {
       const acc = this.undoAcc;
       this.undoAcc = null;
       acc.changes.push(...this.review.draw());
-      if (ok) this.afterChange(acc.changes, acc.caret);
+      if (ok) this.afterChange(acc.changes, acc.caret && drawnPos(this.doc!, acc.caret));
       else this.relayout(acc.changes);
     }
   }

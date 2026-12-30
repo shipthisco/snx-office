@@ -29,6 +29,7 @@ export type Op =
       /** Props of the new (second) paragraph; default: a copy of the first's. */
       newProps?: ParaProps;
       newAttrs?: string;
+      newDrawn?: string;
       /** Section left on the first paragraph (the original section moves to the second). */
       firstSection?: Section | null;
       /** The content of both, as it was before the merge that this takes back. */
@@ -159,15 +160,13 @@ export function applyOp(doc: DocxDocument, op: Op): Applied {
       return { inverse: { op: 'removeRange', para: p.id, from: op.offset, to: op.offset + op.text.length }, change: change(doc, 'text', [p.id], p.id) };
     }
     case 'insertInlines': {
-      // Not taken back by removeRange: a link or tracked change that was cut to insert something would stay in two pieces.
+      // This and the next are taken back by the whole content: a link or tracked change that was cut would stay in two pieces.
       const inlines = insertInlinesAt(getParagraph(doc, op.para).inlines, op.offset, op.inlines);
       return applyOp(doc, { op: 'setInlines', para: op.para, inlines });
     }
     case 'removeRange': {
-      const p = getParagraph(doc, op.para);
-      const { result, removed } = removeRange(p.inlines, op.from, op.to);
-      setParaInlines(p, result);
-      return { inverse: { op: 'insertInlines', para: p.id, offset: op.from, inlines: removed }, change: change(doc, 'text', [p.id], p.id) };
+      const inlines = removeRange(getParagraph(doc, op.para).inlines, op.from, op.to);
+      return applyOp(doc, { op: 'setInlines', para: op.para, inlines });
     }
     case 'setInlines': {
       const p = getParagraph(doc, op.para);
@@ -193,6 +192,7 @@ export function applyOp(doc: DocxDocument, op: Op): Applied {
         props: op.newProps ?? p.props,
         inlines: right,
         attrs: op.newAttrs,
+        drawn: op.newDrawn,
         rev: nextRev(),
       };
       if (p.section) np.section = p.section;
@@ -216,6 +216,7 @@ export function applyOp(doc: DocxDocument, op: Op): Applied {
         newId: next.id,
         newProps: next.props,
         newAttrs: next.attrs,
+        newDrawn: next.drawn,
         firstSection: p.section ?? null,
         inlines: [p.inlines, next.inlines],
       };

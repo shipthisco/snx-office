@@ -8,7 +8,7 @@
  * - commentRanges: where each comment's range starts and ends, from the comment markers kept as raw inlines.
  */
 import type { Block, DocxDocument, Inline, ParaProps, Paragraph, Pos, RawChild, RunProps } from '../model';
-import { OBJECT_CHAR, Tx, drawnRanges, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphText, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
+import { OBJECT_CHAR, Tx, drawnRanges, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphText, paragraphs, propsAt, splitInlines, withoutDrawn, type EditResult, type Patch } from '../model';
 import { escapeXml } from '../../core/xml';
 import { revisionAuthor, scanXml, type XEl } from '../io/xml-scan';
 import { readParaProps, readRunProps } from '../io/read-props';
@@ -82,7 +82,7 @@ function transform(list: Inline[], mode: Mode): Inline[] | null {
 function countIn(list: Inline[]): number {
   let n = 0;
   for (const i of list) {
-    if (i.type === 'wrap' && (INS.has(i.tag) || DEL.has(i.tag)) && !i.drawn) n++;
+    if (i.type === 'wrap' && (INS.has(i.tag) || DEL.has(i.tag))) n++;
     else if ((i.type === 'text' || i.type === 'tab' || i.type === 'break' || i.type === 'image' || i.type === 'raw') && i.props && changeChild(i.props.extras, 'w:rPrChange')) n++;
     if (i.type === 'hyperlink' || i.type === 'wrap') n += countIn(i.children);
   }
@@ -105,7 +105,7 @@ function* allParagraphs(doc: DocxDocument): Generator<Paragraph> {
 export function countRevisions(doc: DocxDocument): number {
   let n = 0;
   for (const p of allParagraphs(doc)) {
-    n += countIn(p.inlines);
+    n += countIn(withoutDrawn(p.inlines));
     if (changeChild(p.props.extras, 'w:pPrChange')) n++;
     if (markRev(p)) n++;
   }
@@ -178,21 +178,23 @@ export function changedWords(was: string, now: string): [from: number, to: numbe
   // A capital or an accent is a difference.
   const [a, b] = [old, fresh].map((side) => side.map((word) => foldMarks(word.normalize('NFKC')).trim()));
   const out: [number, number, string][] = [];
-  const compare = (i0: number, i1: number, j0: number, j1: number): void => {
+  // `most`: no run inside a stretch is longer than the one found around it, so the search ends there.
+  const compare = (i0: number, i1: number, j0: number, j1: number, most: number): void => {
     let [i, j, n] = [0, 0, 0];
     let runs = new Uint16Array(b.length);
-    for (let x = i0; x < i1; x++) {
+    for (let x = i0; x < i1 && n < most; x++) {
       const next = new Uint16Array(b.length);
       for (let y = j0; y < j1; y++) {
         if (a[x] !== b[y]) continue;
         const run = (next[y] = (runs[y - 1] ?? 0) + 1);
-        if (run > n) [i, j, n] = [x - run + 1, y - run + 1, run];
+        // A lone space is nothing in common: new words keep the one they bring.
+        if (run > n && (run > 1 || a[x])) [i, j, n] = [x - run + 1, y - run + 1, run];
       }
       runs = next;
     }
     if (n) {
-      compare(i0, i, j0, j);
-      compare(i + n, i1, j + n, j1);
+      compare(i0, i, j0, j, n);
+      compare(i + n, i1, j + n, j1, n);
     } else if (i1 > i0 || j1 > j0) {
       const [at, to] = [i0, i1].map((k) => old.slice(0, k).join('').length);
       const words = fresh.slice(j0, j1).join('');
@@ -202,7 +204,7 @@ export function changedWords(was: string, now: string): [from: number, to: numbe
       else out.push([at, to, words]);
     }
   };
-  compare(0, a.length, 0, b.length);
+  compare(0, a.length, 0, b.length, a.length);
   return out.reduce((sum, [from, to]) => sum + to - from, 0) * 2 > was.length ? [[0, was.length, now]] : out;
 }
 
@@ -239,8 +241,7 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
           out.push({ type: 'wrap', tag: 'w:del', before: `<w:del w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:del>', children: group, drawn });
           changed = true;
         }
-        // Word does not take w:fldSimple inside a deletion, so a struck simple field is written in the long form.
-        group.push(i.type === 'field' && i.simple ? { ...i, simple: false } : i);
+        group.push(i);
       }
     }
     return out;
@@ -281,9 +282,10 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
       [left, at] = [after, y];
     }
     inside.push(...left);
+    if (drawn) return [...head, { type: 'wrap', tag: '', before: '', after: '', children: inside, drawn }, ...tail];
     const out: Inline[] = [];
     // The author's changes of one kind that now touch become one change, as when Word tracks typing.
-    for (const it of [...head, ...(drawn ? [{ type: 'wrap', tag: '', before: '', after: '', children: inside, drawn } as const] : inside), ...tail]) {
+    for (const it of [...head, ...inside, ...tail]) {
       const prev = out[out.length - 1];
       if (it.type === 'wrap' && prev?.type === 'wrap' && prev.tag === it.tag && (it.tag === 'w:ins' || it.tag === 'w:del') && mine(prev) && mine(it)) {
         out[out.length - 1] = { ...prev, children: normalizeInlines([...prev.children, ...it.children]) };

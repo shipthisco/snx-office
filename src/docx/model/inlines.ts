@@ -135,15 +135,14 @@ export function sliceInlines(list: Inline[], from: number, to: number): Inline[]
   return splitInlines(splitInlines(list, to)[0], from)[1];
 }
 
-/** Remove [from, to). Returns the new list and the removed inlines (for undo). */
-export function removeRange(list: Inline[], from: number, to: number): { result: Inline[]; removed: Inline[] } {
+/** Remove [from, to). */
+export function removeRange(list: Inline[], from: number, to: number): Inline[] {
   const [head, rest] = splitInlines(list, from);
   const [mid, tail] = splitInlines(rest, to - from);
   // Keep zero-length bookmarks/raw that sat inside the removed range? Word deletes them with the text; we do too
   // except bookmarkEnd/Start pairs we cannot safely orphan — keep bookmarks so ids stay paired.
   const keep = mid.filter((i) => i.type === 'bookmarkStart' || i.type === 'bookmarkEnd');
-  const removed = mid.filter((i) => i.type !== 'bookmarkStart' && i.type !== 'bookmarkEnd');
-  return { result: normalizeInlines([...head, ...keep, ...tail]), removed };
+  return normalizeInlines([...head, ...keep, ...tail]);
 }
 
 export function insertInlinesAt(list: Inline[], offset: number, items: Inline[]): Inline[] {
@@ -258,7 +257,19 @@ export function withoutDrawn(list: Inline[]): Inline[] {
       out.push(children === i.children ? i : withChildren(i, children));
     } else out.push(i);
   }
-  return arraysSame(out, list) ? list : normalizeInlines(out);
+  if (arraysSame(out, list)) return list;
+  // Drawing splits a link or an earlier change that the quote covers in part, and what stands in them: one again.
+  const join = (pieces: Inline[]): Inline[] => {
+    const whole: Inline[] = [];
+    for (const i of pieces) {
+      const prev = whole[whole.length - 1];
+      if (prev && 'children' in prev && 'children' in i && deepEqual(withChildren(prev, []), withChildren(i, []))) {
+        whole[whole.length - 1] = withChildren(prev, join([...prev.children, ...i.children]));
+      } else whole.push(i);
+    }
+    return whole;
+  };
+  return normalizeInlines(join(out));
 }
 
 /** The offsets each drawn change covers, by mark id: its whole quote with the new words, or its added paragraph's text. */
