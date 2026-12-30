@@ -2,6 +2,7 @@
 import type {
   Block, Container, DocIndex, DocxDocument, HeaderFooter, HeaderFooterType, Paragraph, Section, Table, TableCell, TableRow,
 } from './types';
+import { withoutDrawn } from './inlines';
 
 let seq = 0;
 /** A new id, unique within this JS realm. Prefix by kind: p (paragraph), t (table), r (row), c (cell), w, x. */
@@ -109,6 +110,16 @@ export function* paragraphs(blocks: Block[]): Generator<Paragraph> {
       for (const r of b.rows) for (const c of r.cells) yield* paragraphs(c.blocks);
     } else if (b.type === 'wrap') yield* paragraphs(b.blocks);
   }
+}
+
+/** Blocks as the file holds them: without the paragraphs and changes drawn for a host's marks. */
+export function fileBlocks(blocks: Block[]): Block[] {
+  return blocks.flatMap((b): Block[] => {
+    if (b.type === 'p') return b.drawn ? [] : [{ ...b, inlines: withoutDrawn(b.inlines) }];
+    if (b.type === 'wrap') return [{ ...b, blocks: fileBlocks(b.blocks) }];
+    if (b.type === 'tbl') return [{ ...b, rows: b.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, blocks: fileBlocks(c.blocks) })) })) }];
+    return [b];
+  });
 }
 
 /** The paragraph before/after `id` in document order within the same root container. */

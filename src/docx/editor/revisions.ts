@@ -8,11 +8,12 @@
  * - commentRanges: where each comment's range starts and ends, from the comment markers kept as raw inlines.
  */
 import type { Block, DocxDocument, Inline, ParaProps, Paragraph, Pos, RawChild, RunProps } from '../model';
-import { Tx, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
+import { OBJECT_CHAR, Tx, drawnRanges, getParagraph, inlineLength, inlinesLength, locate, normalizeInlines, paragraphText, paragraphs, propsAt, splitInlines, type EditResult, type Patch } from '../model';
 import { escapeXml } from '../../core/xml';
 import { revisionAuthor, scanXml, type XEl } from '../io/xml-scan';
 import { readParaProps, readRunProps } from '../io/read-props';
 import { textToBlocks } from '../io/html-import';
+import { foldMarks } from '../render/find';
 
 const INS = new Set(['w:ins', 'w:moveTo']);
 const DEL = new Set(['w:del', 'w:moveFrom']);
@@ -23,7 +24,7 @@ function changeChild(extras: RawChild[] | undefined, name: string): RawChild | u
   return extras?.find((x) => x.name === name);
 }
 
-function withoutExtra<T extends { extras?: RawChild[] }>(p: T, name: string): T {
+export function withoutExtra<T extends { extras?: RawChild[] }>(p: T, name: string): T {
   const rest = (p.extras ?? []).filter((x) => x.name !== name);
   const out = { ...p };
   if (rest.length) out.extras = rest;
@@ -81,7 +82,7 @@ function transform(list: Inline[], mode: Mode): Inline[] | null {
 function countIn(list: Inline[]): number {
   let n = 0;
   for (const i of list) {
-    if (i.type === 'wrap' && (INS.has(i.tag) || DEL.has(i.tag))) n++;
+    if (i.type === 'wrap' && (INS.has(i.tag) || DEL.has(i.tag)) && !i.drawn) n++;
     else if ((i.type === 'text' || i.type === 'tab' || i.type === 'break' || i.type === 'image' || i.type === 'raw') && i.props && changeChild(i.props.extras, 'w:rPrChange')) n++;
     if (i.type === 'hyperlink' || i.type === 'wrap') n += countIn(i.children);
   }
@@ -168,21 +169,62 @@ export function resolveAllRevisions(doc: DocxDocument, mode: Mode): EditResult {
 }
 
 /**
+ * What to strike in `was`, and the words to write after each strike, so that it reads `now`: only the words that differ,
+ * the longest run in common kept first, then the same on either side of it. A lone short word between two changes goes
+ * with them. The whole of `was` when less than half of it is kept.
+ */
+export function changedWords(was: string, now: string): [from: number, to: number, words: string][] {
+  const [old, fresh] = [was, now].map((s) => s.match(/\S+|\s+/g) ?? []);
+  // A capital or an accent is a difference.
+  const [a, b] = [old, fresh].map((side) => side.map((word) => foldMarks(word.normalize('NFKC')).trim()));
+  const out: [number, number, string][] = [];
+  const compare = (i0: number, i1: number, j0: number, j1: number): void => {
+    let [i, j, n] = [0, 0, 0];
+    let runs = new Uint16Array(b.length);
+    for (let x = i0; x < i1; x++) {
+      const next = new Uint16Array(b.length);
+      for (let y = j0; y < j1; y++) {
+        if (a[x] !== b[y]) continue;
+        const run = (next[y] = (runs[y - 1] ?? 0) + 1);
+        if (run > n) [i, j, n] = [x - run + 1, y - run + 1, run];
+      }
+      runs = next;
+    }
+    if (n) {
+      compare(i0, i, j0, j);
+      compare(i + n, i1, j + n, j1);
+    } else if (i1 > i0 || j1 > j0) {
+      const [at, to] = [i0, i1].map((k) => old.slice(0, k).join('').length);
+      const words = fresh.slice(j0, j1).join('');
+      const prev = out[out.length - 1];
+      const between = prev && was.slice(prev[1], at);
+      if (prev && between.trim().length < 4) out[out.length - 1] = [prev[0], to, prev[2] + between + words];
+      else out.push([at, to, words]);
+    }
+  };
+  compare(0, a.length, 0, b.length);
+  return out.reduce((sum, [from, to]) => sum + to - from, 0) * 2 > was.length ? [[0, was.length, now]] : out;
+}
+
+/**
  * Strike [from, to) of one paragraph and put `text` after it, as tracked changes by `author`. As in Word: the
  * author's own insertions in the range are taken back, not struck; the author's changes that touch are joined
  * into one; text that is already struck stays as it is. The caret lands after the struck text and the new text.
+ * With `drawn` the change is only shown, for that mark, on the words that differ: own insertions are struck too, since
+ * they are in the file. A change already drawn there is never written into: the result names the mark (`met`).
  */
-export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string, typed?: RunProps): EditResult {
+export function trackedReplace(doc: DocxDocument, para: string, from: number, to: number, text: string, author: string, typed?: RunProps, drawn?: string): EditResult {
   const p = getParagraph(doc, para);
+  const met = p.drawn !== drawn && p.drawn ? p.drawn : [...drawnRanges(p.inlines)].find(([, [a, b]]) => (from === to ? a < from && from < b : a < to && from < b))?.[0];
+  if (met) return { inverse: [], changes: [], caret: { para, offset: from }, met };
   const stamp = ` w:author="${escapeXml(author)}" w:date="${new Date().toISOString().slice(0, 19)}Z"`;
   const mine = (i: Inline): boolean => i.type === 'wrap' && revisionAuthor(i.before) === author;
-  const props = withoutExtra(typed ?? propsAt(p.inlines, Math.min(from + 1, to)), 'w:rPrChange');
   let changed = false;
   const strike = (list: Inline[]): Inline[] => {
     const out: Inline[] = [];
     let group: Inline[] | null = null;
     for (const i of list) {
-      if (i.type === 'wrap' && i.tag === 'w:ins' && mine(i)) {
+      if (i.type === 'wrap' && i.tag === 'w:ins' && mine(i) && !drawn) {
         changed = true;
       } else if (i.type === 'hyperlink' || (i.type === 'wrap' && !DEL.has(i.tag))) {
         const children = strike(i.children);
@@ -194,7 +236,7 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
       } else {
         if (!group) {
           group = [];
-          out.push({ type: 'wrap', tag: 'w:del', before: `<w:del w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:del>', children: group });
+          out.push({ type: 'wrap', tag: 'w:del', before: `<w:del w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:del>', children: group, drawn });
           changed = true;
         }
         // Word does not take w:fldSimple inside a deletion, so a struck simple field is written in the long form.
@@ -219,18 +261,29 @@ export function trackedReplace(doc: DocxDocument, para: string, from: number, to
     }
     const [head, rest] = splitInlines(list, a);
     const [mid, tail] = splitInlines(rest, b - a);
-    // An earlier insertion by someone else keeps its w:ins around the new w:del, as Word writes it.
-    const struck = strike(mid);
-    // Text that was all struck already is not replaced again: a second Replace on it adds nothing.
-    const ins: Inline[] = [];
-    if (text && (a === b || changed)) {
-      const children = textToBlocks(text, props).flatMap((line, k): Inline[] => (k ? [{ type: 'break', props, kind: 'line' }, ...line.inlines] : line.inlines));
-      ins.push({ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:ins>', children });
-      changed = true;
+    const was = paragraphText(mid);
+    // Around a field or someone else's change the quote is struck whole: words alone would not show what is left.
+    const whole = !drawn || was.includes(OBJECT_CHAR) || mid.some((i) => i.type === 'wrap');
+    const inside: Inline[] = [];
+    let [left, at] = [mid, 0];
+    for (const [x, y, words] of whole ? [[0, was.length, text] as const] : changedWords(was, text)) {
+      const [same, more] = splitInlines(left, x - at);
+      const [old, after] = splitInlines(more, y - x);
+      // An earlier insertion by someone else keeps its w:ins around the new w:del, as Word writes it.
+      inside.push(...same, ...strike(old));
+      // Text that was all struck already is not replaced again: a second Replace on it adds nothing.
+      if (words && (x === y || changed)) {
+        const props = withoutExtra(typed ?? propsAt(p.inlines, Math.min(from + x + 1, from + y)), 'w:rPrChange');
+        const children = textToBlocks(words, props).flatMap((line, k): Inline[] => (k ? [{ type: 'break', props, kind: 'line' }, ...line.inlines] : line.inlines));
+        inside.push({ type: 'wrap', tag: 'w:ins', before: `<w:ins w:id="${++doc.maxRevisionId}"${stamp}>`, after: '</w:ins>', children, drawn });
+        changed = true;
+      }
+      [left, at] = [after, y];
     }
+    inside.push(...left);
     const out: Inline[] = [];
     // The author's changes of one kind that now touch become one change, as when Word tracks typing.
-    for (const it of [...head, ...struck, ...ins, ...tail]) {
+    for (const it of [...head, ...(drawn ? [{ type: 'wrap', tag: '', before: '', after: '', children: inside, drawn } as const] : inside), ...tail]) {
       const prev = out[out.length - 1];
       if (it.type === 'wrap' && prev?.type === 'wrap' && prev.tag === it.tag && (it.tag === 'w:ins' || it.tag === 'w:del') && mine(prev) && mine(it)) {
         out[out.length - 1] = { ...prev, children: normalizeInlines([...prev.children, ...it.children]) };

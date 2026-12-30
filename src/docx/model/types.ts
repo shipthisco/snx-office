@@ -296,6 +296,8 @@ export interface WrapperInline {
   before: string;
   after: string;
   children: Inline[];
+  /** Id of the host's mark this is drawn for: a tag-less wrapper around its quote and the changes in it; none is written to the file. */
+  drawn?: string;
 }
 
 /**
@@ -340,6 +342,8 @@ export interface Paragraph {
   section?: Section;
   /** Raw attribute string of <w:p ...> (rsids, w14:paraId), kept for unedited round-trip. */
   attrs?: string;
+  /** Id of the host's mark this whole paragraph is drawn for (see WrapperInline.drawn). */
+  drawn?: string;
   rev: number;
 }
 

@@ -247,6 +247,31 @@ function lastProps(list: Inline[]): RunProps | undefined {
   return undefined;
 }
 
+/** The content without the changes drawn for a host's marks: what the file holds. The same array when none is drawn. */
+export function withoutDrawn(list: Inline[]): Inline[] {
+  const out: Inline[] = [];
+  for (const i of list) {
+    if (i.type === 'wrap' && i.drawn) {
+      if (i.tag !== 'w:ins') out.push(...withoutDrawn(i.children));
+    } else if (i.type === 'hyperlink' || i.type === 'wrap') {
+      const children = withoutDrawn(i.children);
+      out.push(children === i.children ? i : withChildren(i, children));
+    } else out.push(i);
+  }
+  return arraysSame(out, list) ? list : normalizeInlines(out);
+}
+
+/** The offsets each drawn change covers, by mark id: its whole quote with the new words, or its added paragraph's text. */
+export function drawnRanges(list: Inline[], pos = 0, out = new Map<string, [number, number]>()): Map<string, [number, number]> {
+  for (const i of list) {
+    const end = pos + inlineLength(i);
+    if (i.type === 'wrap' && i.drawn) out.set(i.drawn, [pos, end]);
+    else if (i.type === 'hyperlink' || i.type === 'wrap') drawnRanges(i.children, pos, out);
+    pos = end;
+  }
+  return out;
+}
+
 /** Merge adjacent text runs with equal props and drop empty text runs (recursively). */
 export function normalizeInlines(list: Inline[]): Inline[] {
   const out: Inline[] = [];

@@ -362,9 +362,9 @@ export class DocxEditor extends DocxViewer {
     const doc = this.doc;
     if (!doc || !r) return false;
     const t0 = performance.now();
-    if (doc.trackAs && r.inverse.length && !r.tracked) {
+    if (doc.trackAs && (r.met || (r.inverse.length && !r.tracked))) {
       this.relayout([...r.changes, ...applyOps(doc, r.inverse).changes]);
-      this.refuse();
+      this.refuse(r.met);
       return false;
     }
     if (!r.inverse.length) {
@@ -387,9 +387,9 @@ export class DocxEditor extends DocxViewer {
     return true;
   }
 
-  /** Tell the host that an edit was not made, because it could not be tracked. */
-  refuse(): void {
-    this.emitter.emit('refused', {});
+  /** Tell the host that an edit was not made: it met the change drawn for the mark `id`, or could not be tracked. */
+  refuse(id?: string): void {
+    this.emitter.emit('refused', { id });
   }
 
   /** Select a quote where it reads in the body (see findQuote) and scroll to it; when it is gone, its paragraph. */
@@ -398,7 +398,7 @@ export class DocxEditor extends DocxViewer {
     const m = findQuote(this.doc, quote, paragraph);
     if (m) this.setSelection({ para: m.para, offset: m.from }, { para: m.para, offset: m.to }, { scroll: true });
     else if (paragraph) {
-      const p = [...paragraphs(this.doc.body.blocks)][paragraph - 1];
+      const p = [...paragraphs(this.doc.body.blocks)].filter((x) => !x.drawn)[paragraph - 1];
       if (p) this.setSelection(...this.paragraphRange({ para: p.id, offset: 0 }), { scroll: true });
     }
     return !!m;
@@ -413,7 +413,9 @@ export class DocxEditor extends DocxViewer {
     const author = change.author ?? this.options.author ?? 'Author';
     const from = after ? m.to : m.from;
     const text = after ? ' ' + change.text : change.text;
-    this.apply(trackedReplace(this.doc, m.para, from, m.to, text, author), { label: 'Suggest' });
+    const r = trackedReplace(this.doc, m.para, from, m.to, text, author);
+    this.apply(r, { label: 'Suggest' });
+    if (!r.tracked) return 'refused';
     return after ? 'inserted' : 'replaced';
   }
 
@@ -421,13 +423,11 @@ export class DocxEditor extends DocxViewer {
     const doc = this.doc!;
     this.relayout(changes);
     this.emitter.emit('change', { dirty: this.isDirty() });
-    const first = edgeParagraph(doc.body.blocks, 1);
-    const fallback: Pos = { para: first?.id ?? '', offset: 0 };
     if (opts.select) {
-      this.setSelection(clampPos(doc, opts.select.anchor, fallback), clampPos(doc, opts.select.focus, fallback), { scroll: true });
+      this.setSelection(clampPos(doc, opts.select.anchor), clampPos(doc, opts.select.focus), { scroll: true });
       return;
     }
-    const c = clampPos(doc, caret ?? this.sel?.focus ?? fallback, fallback);
+    const c = clampPos(doc, caret ?? this.sel?.focus ?? { para: '', offset: 0 });
     this.setSelection(c, c, { scroll: true, keepPending: opts.keepPending });
   }
 
@@ -439,15 +439,18 @@ export class DocxEditor extends DocxViewer {
   }
 
   private history(which: 'undo' | 'redo'): void {
-    if (!this.isEditable()) return;
-    this.undoAcc = { changes: [] };
+    const { undoManager } = this;
+    if (!this.isEditable() || !(which === 'undo' ? undoManager.canUndo() : undoManager.canRedo())) return;
+    this.undoAcc = { changes: this.review.draw([]) };
     let ok = false;
     try {
-      ok = which === 'undo' ? this.undoManager.undo() : this.undoManager.redo();
+      ok = undoManager[which]();
     } finally {
       const acc = this.undoAcc;
       this.undoAcc = null;
-      if (ok && acc) this.afterChange(acc.changes, acc.caret);
+      acc.changes.push(...this.review.draw());
+      if (ok) this.afterChange(acc.changes, acc.caret);
+      else this.relayout(acc.changes);
     }
   }
 

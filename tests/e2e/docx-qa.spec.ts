@@ -1,7 +1,7 @@
 /** Regression tests for docx QA findings: multi-paragraph replace, cross-page caret, print/PDF, RTL, floats, perf. */
 import { test, expect, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
-import { gotoDemo, openFixture, pageErrors, report, stats } from './helpers';
+import { gotoDemo, openFile, openFixture, pageErrors, report, saveDownload, stats } from './helpers';
 import { anchorBody, bigTableBody, manyParagraphsBody, mixedBody, openGenerated, rtlBody } from './docx-gen';
 
 const bodyTexts = (page: Page): Promise<string[]> =>
@@ -47,6 +47,31 @@ test.describe('docx QA regressions', () => {
     await page.keyboard.press('Backspace');
     expect((await bodyTexts(page)).length).toBe(before.length - 1);
     await expect(first).toContainText((await bodyTexts(page))[0].slice(0, 5));
+    expect(pageErrors(page)).toEqual([]);
+  });
+
+  test('a host with its own toolbar draws a change for a mark, hears pages and refusals, and saves only what was typed', async ({ page }) => {
+    await page.evaluate(() => {
+      Object.assign(window.snxHost, { author: 'Ana', track: true, hideToolbar: true, heard: [] });
+      for (const type of ['snx-page', 'snx-refused']) window.snxHost.addEventListener(type, (e: Event) => window.snxHost.heard.push((e as CustomEvent).detail));
+    });
+    await openFixture(page, 'simple.docx');
+    await expect(page.locator('.snx-toolbar, .snx-statusbar')).toHaveCount(0);
+    const [text] = await bodyTexts(page);
+    await page.evaluate((quote) => window.snxHost.editor.review.setMarks([{ id: 'liability', quote, color: 'orange', change: { text: 'Our wording' } }]), text);
+    await expect(page.locator('.snx-docx-del')).toHaveText(text);
+    await expect(page.locator('.snx-docx-ins')).toHaveText('Our wording');
+    expect(await page.evaluate(() => window.snxHost.editor.isDirty())).toBe(false);
+    await clickText(page, 'Our wording');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.type('x');
+    expect(await page.evaluate(() => window.snxHost.heard)).toEqual([{ page: 1, pages: 1 }, { id: 'liability' }]);
+    await clickText(page, 'Second', true);
+    await page.keyboard.type(' typed');
+    const path = await saveDownload(page, 'simple.docx');
+    await openFile(page, path);
+    await expect(page.locator('.snx-docx-ins')).toHaveText(' typed');
+    await expect(page.locator('.snx-docx-del')).toHaveCount(0);
     expect(pageErrors(page)).toEqual([]);
   });
 

@@ -8,7 +8,7 @@ import {
   locate, mergeParagraphs, orderPos, paragraphLength, paragraphText, paragraphsInRange, propsAt, setParagraphProps,
   splitParagraph, type Patch,
 } from '../model';
-import { adjacentPara, wordStep } from './nav';
+import { adjacentPara, docStart, wordStep } from './nav';
 import { trackedReplace } from './revisions';
 
 export interface Sel {
@@ -45,7 +45,7 @@ export function combine(...rs: (EditResult | null | undefined)[]): EditResult {
     for (const c of r.changes) changes.push(c);
     if (r.caret) caret = r.caret;
   }
-  return { inverse, changes, caret, tracked: rs.every((r) => !r || r.tracked || !r.inverse.length) };
+  return { inverse, changes, caret, tracked: rs.every((r) => !r || r.tracked || !r.inverse.length), met: rs.find((r) => r?.met)?.met };
 }
 
 export const isEmptyResult = (r: EditResult): boolean => r.inverse.length === 0;
@@ -248,9 +248,9 @@ export function linkCmd(doc: DocxDocument, s: Sel, url: string, text: string): E
 }
 
 /** Keep `pos` valid after the model changed (clamped to the paragraph; falls back to `fallback`). */
-export function clampPos(doc: DocxDocument, pos: Pos, fallback: Pos): Pos {
+export function clampPos(doc: DocxDocument, pos: Pos): Pos {
   const b = doc.index.blocks.get(pos.para);
-  if (!b || b.type !== 'p' || !doc.index.parent.has(pos.para)) return fallback;
+  if (!b || b.type !== 'p' || !doc.index.parent.has(pos.para)) return docStart(doc, pos.para);
   return { para: pos.para, offset: Math.max(0, Math.min(pos.offset, paragraphLength(b))) };
 }
 
