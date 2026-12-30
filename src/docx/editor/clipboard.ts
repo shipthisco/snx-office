@@ -3,7 +3,7 @@
  * an internal JSON format; and the reverse for paste (internal → HTML → plain text).
  */
 import type { Block, DocxDocument, Paragraph, Pos, Table } from '../model';
-import { copyRange, getParagraph, locate, newId, paragraphLength, sliceInlines } from '../model';
+import { copyRange, getParagraph, locate, newId, paragraphLength, sliceInlines, withoutDrawn } from '../model';
 import { blocksToHtml, blocksToText, htmlToBlocks, textToBlocks } from '../io';
 import type { Sel } from './commands';
 import { selRange, typingProps } from './commands';
@@ -65,12 +65,10 @@ export interface ClipData {
 
 export function serialize(doc: DocxDocument, blocks: Block[]): ClipData {
   const html = blocksToHtml(doc, blocks, { images: true });
-  const json = JSON.stringify({ v: 1, blocks });
   return {
     text: blocksToText(blocks).replace(/\n$/, ''),
     html: `<meta charset="utf-8"><div data-snx-docx="1">${html}</div>`,
-    // Drawn words are no change: without the JSON a paste reads the HTML, where they are text.
-    json: /"(drawn|cut)":/.test(json) ? '' : json,
+    json: JSON.stringify({ v: 1, blocks }, (k, v) => (k === 'drawn' || k === 'cut' ? undefined : k === 'inlines' ? withoutDrawn(v, 'w:del') : v)),
   };
 }
 

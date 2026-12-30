@@ -860,20 +860,27 @@ describe('a change drawn for a mark', () => {
     ed.destroy();
   });
 
-  it('is copied as the words one reads: pasted where nothing is tracked, it is no change of anyone', async () => {
+  it('is copied as the words one reads, and all else in the copy as it is', async () => {
     const { ed, p, at } = await drawing();
-    ed.review.setMarks([SIXTY, { id: 'b', quote: 'Payment within 30 days', color: 'red', change: { text: 'No set-off.', mode: 'insert_after' } }]);
-    const added = bodyParas(ed).find((x) => x.drawn)!;
-    for (const [from, to, reads] of [[0, at(' days') + 5, 'Payment within 60 days'], [at('60'), at('60') + 2, '60']] as const) {
+    const theirs = (tag: string, text: string): Inline => ({ type: 'wrap', tag, before: `<${tag} w:id="9${text.length}" w:author="Ben Finance">`, after: `</${tag}>`, children: para(text).inlines });
+    const page: Inline = { type: 'field', simple: true, instr: 'PAGE', props: {}, result: para('7').inlines };
+    const link: Inline = { type: 'hyperlink', anchor: 'fees', attrs: '', children: para('the agreed fees').inlines };
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [...para('Pay ').inlines, link, theirs('w:ins', ' soon'), ...para(' in full, page ').inlines, page, theirs('w:del', ' or later')] }]).changes);
+    ed.review.setMarks([['agreed fees soon', 'usual fees'], ['in full', 'in full and on time']].map(([quote, text]) => ({ id: quote, quote, color: 'red', change: { text } })));
+    const pasted = async (from: number, to: number) => {
       const plain = await loaded(writeDocx(docWith([para('')])));
-      const data = serialize(ed.doc!, fragment(ed.doc!, { anchor: { para: p.id, offset: from }, focus: { para: p.id, offset: to } }));
       plain.setSelection({ para: bodyParas(plain)[0].id, offset: 0 });
-      plain.input.pasteData(data);
-      expect(bodyParas(plain).map((x) => paragraphText(x)).join('')).toContain(reads);
-      expect(countRevisions(plain.doc!)).toBe(0);
+      plain.input.pasteData(serialize(ed.doc!, fragment(ed.doc!, { anchor: { para: p.id, offset: from }, focus: { para: p.id, offset: to } })));
+      const inlines = bodyParas(plain).flatMap((x) => x.inlines);
       plain.destroy();
-    }
-    expect(serialize(ed.doc!, [added]).json).toBe('');
+      return inlines;
+    };
+    expect(await pasted(0, paragraphLength(p))).toEqual([
+      ...para('Pay ').inlines, { ...link, children: para('the ').inlines }, ...para('usual fees in full and on time, page ').inlines, page, theirs('w:del', ' or later'),
+    ]);
+    expect(await pasted(at(' and on time'), at(' and on time') + 7)).toEqual(para(' and on').inlines);
+    ed.review.setMarks([{ id: 'a', quote: 'Pay the agreed', color: 'red', change: { text: 'Settle the agreed' } }, { id: 'b', quote: 'in full', color: 'red', change: { text: 'No set-off.', mode: 'insert_after' } }]);
+    expect(serialize(ed.doc!, bodyParas(ed)).json).not.toMatch(/"(drawn|cut)"/);
     ed.destroy();
   });
 

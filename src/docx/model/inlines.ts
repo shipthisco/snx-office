@@ -246,14 +246,19 @@ function lastProps(list: Inline[]): RunProps | undefined {
   return undefined;
 }
 
-/** The content without the changes drawn for a host's marks: what the file holds. The same array when none is drawn. */
-export function withoutDrawn(list: Inline[]): Inline[] {
+/**
+ * The content without the changes drawn for a host's marks: what the file holds, or with `drop` 'w:del' what one reads.
+ * The same array when none is drawn.
+ */
+export function withoutDrawn(list: Inline[], drop: 'w:ins' | 'w:del' = 'w:ins'): Inline[] {
   const out: Inline[] = [];
   for (const i of list) {
     if (i.type === 'wrap' && i.drawn) {
-      if (i.tag !== 'w:ins') out.push(...withoutDrawn(i.children));
+      if (i.tag !== drop) out.push(...withoutDrawn(i.children, drop));
     } else if (i.type === 'hyperlink' || i.type === 'wrap') {
-      const children = withoutDrawn(i.children);
+      const children = withoutDrawn(i.children, drop);
+      // Someone's insertion or a link whose words are all struck: nothing of it is read.
+      if (drop === 'w:del' && i.children.length && !children.length) continue;
       out.push(children === i.children ? i : withChildren(i, children));
     } else out.push(i);
   }
