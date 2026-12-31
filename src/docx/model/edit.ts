@@ -17,6 +17,8 @@ export interface EditResult {
   caret?: Pos;
   /** Written as tracked changes; with tracking on, no other edit is kept. */
   tracked?: boolean;
+  /** The mark whose drawn change it met; then none of it is kept. */
+  met?: string;
 }
 
 /** Collects applied ops for one command. */

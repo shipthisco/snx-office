@@ -251,6 +251,8 @@ export interface HyperlinkInline {
   /** Other raw attributes of w:hyperlink (history, tgtFrame, ...), as an attribute string. */
   attrs?: string;
   children: Inline[];
+  /** See WrapperInline.cut. */
+  cut?: boolean;
 }
 
 /** A field. Complex fields keep their marker runs raw; `result` is the cached displayed result. */
@@ -296,6 +298,10 @@ export interface WrapperInline {
   before: string;
   after: string;
   children: Inline[];
+  /** Id of the host's mark this is drawn for: a tag-less wrapper around its quote and the changes in it; none is written to the file. */
+  drawn?: string;
+  /** Drawing a host's mark cut this off the container before it: one container again when the change goes. */
+  cut?: boolean;
 }
 
 /**
@@ -340,6 +346,8 @@ export interface Paragraph {
   section?: Section;
   /** Raw attribute string of <w:p ...> (rsids, w14:paraId), kept for unedited round-trip. */
   attrs?: string;
+  /** Id of the host's mark this whole paragraph is drawn for (see WrapperInline.drawn). */
+  drawn?: string;
   rev: number;
 }
 

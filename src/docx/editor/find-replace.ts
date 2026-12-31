@@ -166,7 +166,8 @@ export class FindReplacePanel {
     // Last to first so earlier offsets in the same paragraph stay valid.
     const parts = [];
     for (let i = ms.length - 1; i >= 0; i--) parts.push(replaceRange(doc, ms[i].para, ms[i].from, ms[i].to, text));
-    ed.apply(combine(...parts), { label: 'Replace all' });
+    // A match in wording drawn for a mark stays: its own Replace says why.
+    ed.apply(combine(...parts.filter((r) => !r.met)), { label: 'Replace all' });
     ed.find(this.query.value, this.opts());
     // With tracking on, a match that is already struck is left as it is and is not counted.
     const done = parts.filter((r) => !isEmptyResult(r)).length;

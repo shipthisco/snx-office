@@ -94,9 +94,9 @@ function withChildren<T extends Inline & { children: Inline[] }>(c: T, children:
 
 /**
  * Split at `offset`. Zero-length inlines exactly at the offset go right, except bookmarkEnd which goes left.
- * Containers straddling the offset are split into two containers with the same attributes.
+ * Containers straddling the offset are split into two containers with the same attributes; with `drawn` the second is marked as cut.
  */
-export function splitInlines(list: Inline[], offset: number): [Inline[], Inline[]] {
+export function splitInlines(list: Inline[], offset: number, drawn?: string): [Inline[], Inline[]] {
   const left: Inline[] = [];
   const right: Inline[] = [];
   let pos = 0;
@@ -118,9 +118,9 @@ export function splitInlines(list: Inline[], offset: number): [Inline[], Inline[
     } else if (it.type === 'raw') {
       left.push(it); // raw stand-ins are atomic: keep whole on the left
     } else if (it.type === 'hyperlink' || it.type === 'wrap') {
-      const [a, b] = splitInlines(it.children, at);
+      const [a, b] = splitInlines(it.children, at, drawn);
       left.push(withChildren(it, a));
-      right.push(withChildren(it, b));
+      right.push(drawn ? { ...it, children: b, cut: true } : withChildren(it, b));
     } else {
       left.push(it);
     }
@@ -135,15 +135,14 @@ export function sliceInlines(list: Inline[], from: number, to: number): Inline[]
   return splitInlines(splitInlines(list, to)[0], from)[1];
 }
 
-/** Remove [from, to). Returns the new list and the removed inlines (for undo). */
-export function removeRange(list: Inline[], from: number, to: number): { result: Inline[]; removed: Inline[] } {
+/** Remove [from, to). */
+export function removeRange(list: Inline[], from: number, to: number): Inline[] {
   const [head, rest] = splitInlines(list, from);
   const [mid, tail] = splitInlines(rest, to - from);
   // Keep zero-length bookmarks/raw that sat inside the removed range? Word deletes them with the text; we do too
   // except bookmarkEnd/Start pairs we cannot safely orphan — keep bookmarks so ids stay paired.
   const keep = mid.filter((i) => i.type === 'bookmarkStart' || i.type === 'bookmarkEnd');
-  const removed = mid.filter((i) => i.type !== 'bookmarkStart' && i.type !== 'bookmarkEnd');
-  return { result: normalizeInlines([...head, ...keep, ...tail]), removed };
+  return normalizeInlines([...head, ...keep, ...tail]);
 }
 
 export function insertInlinesAt(list: Inline[], offset: number, items: Inline[]): Inline[] {
@@ -247,7 +246,39 @@ function lastProps(list: Inline[]): RunProps | undefined {
   return undefined;
 }
 
-/** Merge adjacent text runs with equal props and drop empty text runs (recursively). */
+/**
+ * The content without the changes drawn for a host's marks: what the file holds, or with `drop` 'w:del' what one reads.
+ * The same array when none is drawn.
+ */
+export function withoutDrawn(list: Inline[], drop: 'w:ins' | 'w:del' = 'w:ins'): Inline[] {
+  const out: Inline[] = [];
+  const flat = drop === 'w:del' ? list.flatMap((i) => (i.type === 'wrap' && i.tag === '' ? i.children : i)) : list;
+  // Join cut halves first: with a struck one left out, the other would join the link before it.
+  for (const i of arraysSame(flat, list) ? list : normalizeInlines(flat)) {
+    if (i.type === 'wrap' && i.drawn) {
+      if (i.tag !== drop) out.push(...withoutDrawn(i.children, drop));
+    } else if (i.type === 'hyperlink' || i.type === 'wrap') {
+      const children = withoutDrawn(i.children, drop);
+      // Someone's insertion or a link whose words are all struck: nothing of it is read.
+      if (drop === 'w:del' && i.children.length && !children.length) continue;
+      out.push(children === i.children ? i : withChildren(i, children));
+    } else out.push(i);
+  }
+  return arraysSame(out, list) ? list : normalizeInlines(out);
+}
+
+/** Each drawn change's mark id and the offsets it covers: its whole quote with the new words, or its added paragraph's text. */
+export function drawnRanges(list: Inline[], pos = 0, out: [string, [number, number]][] = []): [string, [number, number]][] {
+  for (const i of list) {
+    const end = pos + inlineLength(i);
+    if (i.type === 'wrap' && i.drawn) out.push([i.drawn, [pos, end]]);
+    else if (i.type === 'hyperlink' || i.type === 'wrap') drawnRanges(i.children, pos, out);
+    pos = end;
+  }
+  return out;
+}
+
+/** Merge adjacent text runs with equal props, and what drawing cut in two, and drop empty text runs (recursively). */
 export function normalizeInlines(list: Inline[]): Inline[] {
   const out: Inline[] = [];
   for (const it0 of list) {
@@ -260,6 +291,10 @@ export function normalizeInlines(list: Inline[]): Inline[] {
     const prev = out[out.length - 1];
     if (it.type === 'text' && prev && prev.type === 'text' && sameProps(prev.props, it.props)) {
       out[out.length - 1] = { ...prev, text: prev.text + it.text };
+      continue;
+    }
+    if (prev && 'children' in prev && 'children' in it && it.cut && deepEqual({ ...prev, children: [], cut: true }, withChildren(it, []))) {
+      out[out.length - 1] = withChildren(prev, normalizeInlines([...prev.children, ...it.children]));
       continue;
     }
     out.push(it);

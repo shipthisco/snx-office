@@ -4,6 +4,7 @@
  * Headings become <h1>–<h6>, list paragraphs become nested <ul>/<ol>, tables keep spans and borders.
  */
 import type { Block, DocxDocument, Inline, Paragraph, Table } from '../model/types';
+import { fileBlocks } from '../model/document';
 import { StyleResolver, type ResolvedPara, type ResolvedRun } from '../model/styles';
 import { ListLabeler, getLevel } from '../model/numbering';
 import { emuToPx, twipsToPx, eighthPtToPx } from '../model/units';
@@ -35,7 +36,8 @@ interface Ctx {
 
 /** Export a whole document. */
 export function docToHtml(doc: DocxDocument, opts: HtmlExportOptions = {}): string {
-  const body = blocksToHtml(doc, doc.body.blocks, opts);
+  const file = { ...doc, body: { ...doc.body, blocks: fileBlocks(doc.body.blocks) } };
+  const body = blocksToHtml(file, file.body.blocks, opts);
   if (!opts.standalone) return body;
   const title = esc(opts.title ?? 'Document');
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title>` +

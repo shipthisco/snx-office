@@ -4,9 +4,10 @@ import { unzipSync } from 'fflate';
 import { FixedMeasurer } from '../layout';
 import { readDocx, writeDocx } from '../io';
 import { pythonDocxOpens, writeScratch } from '../io/test-util';
-import { applyOps, getContainer, paragraphLength, paragraphText, paragraphs, plainText, sections, type Paragraph, type WrapperInline } from '../model';
+import { StyleResolver, applyOps, computeLabels, ensureList, getContainer, paragraphLength, paragraphText, paragraphs, plainText, sections, withoutDrawn, type Inline, type Paragraph, type WrapperInline } from '../model';
 import { docWith, para, words } from '../layout/test-doc';
 import * as A from './actions';
+import { fragment, parseClipboard, serialize } from './clipboard';
 import { DocxEditor } from './editor';
 import { reviewDocx } from './test-fixtures';
 import { commentRanges, countRevisions } from './revisions';
@@ -138,9 +139,16 @@ describe('tracked writes at a quote', () => {
     ed.setDocument(docWith([para('The “Carrier’s” non‑binding offer – 30 days')]));
     const q = findQuote(ed.doc!, `"carrier's" non-binding offer - 30`)!;
     expect(paragraphText(bodyParas(ed)[0]).slice(q.from, q.to)).toBe('“Carrier’s” non‑binding offer – 30');
+    // A digit is the same digit in any script.
+    ed.setDocument(docWith([para('خلال ٣٠ يوما, within ३० days')]));
+    expect(findQuote(ed.doc!, 'خلال 30 يوما, within 30 days')).toMatchObject({ from: 0, to: 28 });
     // A letter stored as base + combining mark and its composed form find each other.
     ed.setDocument(docWith([para('Cafe\u0301 tariff, café duty')]));
     expect(findQuote(ed.doc!, 'café tariff, cafe\u0301 duty')).toEqual({ para: bodyParas(ed)[0].id, from: 0, to: 23 });
+    // An edited paragraph is read again.
+    ed.setSelection({ para: bodyParas(ed)[0].id, offset: 0 });
+    A.typeText(ed, 'New ');
+    expect(findQuote(ed.doc!, 'new café tariff')).toMatchObject({ from: 0 });
     ed.destroy();
   });
 
@@ -685,9 +693,22 @@ describe('tracked typing inside a paragraph', () => {
     expect(content()).toEqual(before);
     A.insertTableAt(ed, 2, 2);
     expect(content()).toEqual(before);
+    ed.setSelection({ para: theirs.id, offset: 0 }, { para: theirs.id, offset: paragraphText(theirs).indexOf('quickly') + 3 });
+    A.insertLink(ed, 'https://example.com', 'here');
+    expect(content()).toEqual(before);
     await A.insertImageFile(ed, new Blob([PNG], { type: 'image/png' }));
     expect(content()).toEqual(before);
     expect(ed.doc!.media.size).toBe(0);
+    ed.destroy();
+  });
+
+  it('leaves the page alone when there is nothing to undo', async () => {
+    const { ed, p } = await tracking();
+    ed.review.setMarks([{ id: 'a', quote: 'Payment within 30 days', color: 'orange', change: { text: 'Payment within 60 days' } }]);
+    const drawn = p.inlines;
+    ed.undo();
+    ed.redo();
+    expect(p.inlines).toBe(drawn);
     ed.destroy();
   });
 
@@ -707,6 +728,416 @@ describe('tracked typing inside a paragraph', () => {
     expect(texts(plain, '.snx-docx-ins, .snx-docx-del')).toEqual(['quickly', 'slowly']);
     expect(texts(plain, '.snx-docx-theirs')).toEqual([]);
     plain.destroy();
+  });
+});
+
+describe('a change drawn for a mark', () => {
+  const SIXTY = { id: 'a', quote: 'Payment within 30 days', color: 'orange', change: { text: 'Payment within 60 days' } };
+  async function drawing() {
+    const t = await tracking();
+    // Written out from the model from the start, so two saves can be compared.
+    t.ed.doc!.dirtyParts.add(t.ed.doc!.mainPart);
+    return { ...t, reads: () => plainText(t.p.inlines) };
+  }
+  const pieces = (list: Inline[]): string[] =>
+    list.flatMap((i) => {
+      if (i.type !== 'wrap' && i.type !== 'hyperlink') return [];
+      const sign = i.type === 'wrap' && i.drawn && { 'w:del': '-', 'w:ins': '+' }[i.tag];
+      return sign ? [sign + paragraphText(i.children)] : pieces(i.children);
+    });
+  const hyperlink = (text: string, anchor = 'fees'): Inline => ({ type: 'hyperlink', anchor, attrs: '', children: para(text).inlines });
+  const tracked = (tag: 'w:ins' | 'w:del', id: number, author: string, children: Inline[]): Inline =>
+    ({ type: 'wrap', tag, before: `<${tag} w:id="${id}" w:author="${author}">`, after: `</${tag}>`, children });
+
+  const LAW = 'This agreement is governed by the laws of Germany. The courts of Hamburg have exclusive jurisdiction.';
+  it.each([
+    [LAW, LAW.replace('Germany', 'England and Wales').replace('Hamburg', 'London'), ['-Germany.', '+England and Wales.', '-Hamburg', '+London']],
+    // Words added or taken out alone, at either end too.
+    ['The fee is due in 30 days.', 'The whole fee is due in 30 days.', ['+ whole']],
+    ['The fee is due in 30 days.', 'Unless disputed, The fee is due in 30 days.', ['+Unless disputed, ']],
+    ['The fee is due in 30 days.', 'The fee is due in 30 days. No set-off.', ['+ No set-off.']],
+    ['The whole fee is due in 30 days.', 'The fee is due in 30 days.', ['- whole']],
+    // A lone short word between two changes goes with them, and a new capital is a change where a quote mark is not.
+    ['Pay the agent of the Buyer’s bank on time.', "Pay the broker or the Seller's bank on time.", ['-agent of the Buyer’s', "+broker or the Seller's"]],
+    ['The customer’s goods are insured.', "The Customer's goods are insured.", ['-customer’s', "+Customer's"]],
+    ['The Customer’s goods are insured to USD 100.', "The Customer's goods are insured to USD 200.", ['-100.', '+200.']],
+    // Mostly rewritten: struck whole. The same words: nothing to draw.
+    ["The Customer may end this on 7 days' notice.", "Either party may terminate on sixty days' notice.", null],
+    ['The Customer’s goods are insured.', "The Customer's goods are insured.", []],
+    ['Fees are due within ٣٠ days.', 'Fees are due within 30 days.', []],
+    // The space between two new words is as they bring it.
+    ['Fees are due in thirty working days of the invoice.', 'Fees are due in sixty\ncalendar days of the invoice.', ['-thirty working', '+sixty\ncalendar']],
+  ])('strikes only the words that change: %s', async (was, now, want) => {
+    const doc = docWith([para(`First. ${was} Last.`)]);
+    doc.dirtyParts.add(doc.mainPart);
+    const ed = await loaded(writeDocx(doc), { track: true, author: 'Shipthis' });
+    ed.review.setMarks([{ id: 'a', quote: was, color: 'red', change: { text: now } }]);
+    const p = find(ed, 'First.');
+    expect(pieces(p.inlines)).toEqual(want ?? ['-' + was, '+' + now]);
+    ed.review.setMarks([]);
+    expect(p.inlines).toHaveLength(1);
+    ed.destroy();
+  });
+
+  it('is its whole clause, though only some words are struck: highlighted, clicked and kept from typing as one', async () => {
+    const { ed, p, at, reads } = await drawing();
+    const [refused, clicked]: (string | undefined)[][] = [[], []];
+    ed.on('refused', (e) => refused.push(e.id));
+    ed.review.onMarkClick = (id) => clicked.push(id);
+    // The second change is on words the first one keeps, so its clause is taken.
+    ed.review.setMarks([SIXTY, { id: 'b', quote: 'Payment', color: 'red', change: { text: 'Settlement' } }]);
+    expect(pieces(p.inlines)).toEqual(['-30', '+60']);
+    ed.setSelection({ para: p.id, offset: at('Payment') + 3 });
+    ed.host.querySelector<HTMLElement>('.snx-docx-page')!.click();
+    A.typeText(ed, 'x');
+    expect([refused, clicked]).toEqual([['a'], ['a']]);
+    expect(reads()).toContain('Payment within 60 days');
+    // Two marks of one id are both kept from typing.
+    ed.review.setMarks([['30', '60'], ['days', 'weeks']].map(([quote, text]) => ({ ...SIXTY, quote, change: { text } })));
+    ed.setSelection({ para: p.id, offset: at('60') + 1 });
+    A.typeText(ed, 'x');
+    expect(refused).toEqual(['a', 'a']);
+    ed.destroy();
+  });
+
+  it('strikes the whole quote where it holds a change of someone else', async () => {
+    const { ed } = await drawing();
+    ed.review.setMarks([{ id: 'a', quote: 'quickly today.', color: 'red', change: { text: 'quickly tomorrow.' } }]);
+    expect(pieces(find(ed, 'carrier').inlines)).toEqual(['-quickly', '- today.', '+quickly tomorrow.']);
+    ed.destroy();
+  });
+
+  it('leaves whole what it cuts or strikes, and apart what only touches: insertions, links, a simple field', async () => {
+    const { ed, p, xml } = await drawing();
+    const ins = (id: number, author: string, text: string) => tracked('w:ins', id, author, para(text).inlines);
+    const inlines: Inline[] = [
+      ins(91, 'Shipthis', 'Terms. '), ins(92, 'Shipthis', 'Page '), { type: 'field', simple: true, instr: 'PAGE', props: {}, result: para('7').inlines },
+      ...para(' names ').inlines, { type: 'hyperlink', anchor: 'none', attrs: '', children: [] }, { type: 'hyperlink', anchor: 'fees', attrs: '', children: [...para('the ').inlines, ins(93, 'Ben Finance', 'agreed fees ')] },
+      hyperlink('in full and on time'), ...para('.').inlines,
+    ];
+    applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]);
+    const [before, count] = [await xml(), countRevisions(ed.doc!)];
+    const marks = [['7 names the agreed', '8 lists the usual'], ['in full and on time.', 'in part and on time.']].map(([quote, text]) => ({ id: quote, quote, color: 'red', change: { text } }));
+    expect(ed.review.setMarks(marks)).toEqual([]);
+    expect(pieces(p.inlines)).toEqual(['-\ufffc names ', '-the ', '-agreed', '+8 lists the usual', '-full', '+part']);
+    expect([await xml(), countRevisions(ed.doc!)]).toEqual([before, count]);
+    ed.review.setMarks([]);
+    expect(p.inlines).toEqual(inlines);
+    ed.destroy();
+  });
+
+  it('leaves a link and an own insertion whole when one types where drawing cut them', async () => {
+    const { ed, p } = await drawing();
+    const own = tracked('w:ins', 91, 'Shipthis', para('and all duties').inlines);
+    const link = hyperlink('the agreed fees');
+    const inlines = [...para('Pay ').inlines, link, ...para(' now ').inlines, own, ...para(' in full.').inlines];
+    for (const [quote, word] of [['Pay the agreed', ' fees'], ['agreed fees now', 'agreed'], ['now and all', ' duties'], ['duties in full', 'duties']]) {
+      ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]).changes);
+      const count = countRevisions(ed.doc!);
+      ed.review.setMarks([{ id: 'a', quote, color: 'red', change: { text: 'Something else' } }]);
+      ed.setSelection({ para: p.id, offset: paragraphText(p).indexOf(word) });
+      A.typeText(ed, 'X');
+      ed.review.setMarks([]);
+      expect(paragraphText(p)).toBe('Pay the agreed fees now and all duties in full.'.replace(word, 'X' + word));
+      expect(p.inlines.map((i) => i.type)).toEqual(['text', 'hyperlink', 'text', 'wrap', 'text']);
+      expect(countRevisions(ed.doc!)).toBe(count + (quote.includes('agreed') ? 1 : 0));
+    }
+    // In a link in a content control as well, and formatted as the link is, not as the words drawn beside it.
+    const blue = { ...link, children: [{ type: 'text', text: 'the agreed fees', props: { color: '0000FF' } }] } as Inline;
+    const control: Inline = { type: 'wrap', tag: 'w:sdt', before: '<w:sdt><w:sdtContent>', after: '</w:sdtContent></w:sdt>', children: [...para('Pay ').inlines, blue] };
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [control, ...para(' now').inlines] }]).changes);
+    ed.review.setMarks([{ id: 'a', quote: 'agreed fees now', color: 'red', change: { text: 'Something else' } }]);
+    ed.setSelection({ para: p.id, offset: 'Pay the '.length });
+    A.typeText(ed, 'X');
+    ed.review.setMarks([]);
+    expect(p.inlines).toMatchObject([{ tag: 'w:sdt', children: [{}, { anchor: 'fees', children: [{ text: 'the ' }, { tag: 'w:ins', children: [{ text: 'X', props: { color: '0000FF' } }] }, { text: 'agreed fees' }] }] }, { text: ' now' }]);
+    // After a whole link it stays outside, also where the drawn words begin there and cut another link.
+    const other = hyperlink('all the duties', 'duties');
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [link, other, ...para(' now').inlines] }]).changes);
+    ed.review.setMarks([{ id: 'a', quote: 'all the duties now', color: 'red', change: { text: 'all no duties now' } }]);
+    ed.setSelection({ para: p.id, offset: 'the agreed fees'.length });
+    A.typeText(ed, 'X');
+    ed.review.setMarks([]);
+    expect(p.inlines.map((i) => ('children' in i ? plainText(i.children) : ''))).toEqual(['the agreed fees', 'X', 'all the duties', '']);
+    ed.destroy();
+  });
+
+  it('is copied as the words one reads, and all else in the copy as it is', async () => {
+    const { ed, p, at } = await drawing();
+    const theirs = (tag: 'w:ins' | 'w:del', children: Inline[]) => tracked(tag, 91, 'Ben Finance', children);
+    const page: Inline = { type: 'field', simple: true, instr: 'PAGE', props: {}, result: para('7').inlines };
+    const later = theirs('w:del', para(' or later').inlines);
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [...para('Pay ').inlines, hyperlink('the agreed fees'), theirs('w:ins', para(' soon').inlines), ...para(' in full, page ').inlines, page, later] }]).changes);
+    ed.review.setMarks([['agreed fees soon', 'usual fees'], ['in full', 'in full and on time']].map(([quote, text]) => ({ id: quote, quote, color: 'red', change: { text } })));
+    const copied = (from: number, to: number) => {
+      const [start, end] = [{ para: p.id, offset: from }, { para: p.id, offset: to }];
+      return parseClipboard(ed.doc!, start, serialize(ed.doc!, fragment(ed.doc!, { anchor: start, focus: end }))).flatMap((b) => (b.type === 'p' ? b.inlines : []));
+    };
+    expect(copied(0, paragraphLength(p))).toEqual([...para('Pay ').inlines, hyperlink('the '), ...para('usual fees in full and on time, page ').inlines, page, later]);
+    expect(copied(at(' and on time'), at(' and on time') + 7)).toEqual(para(' and on').inlines);
+    ed.review.setMarks([{ id: 'a', quote: 'Pay the agreed', color: 'red', change: { text: 'Settle the agreed' } }, { id: 'b', quote: 'in full', color: 'red', change: { text: 'No set-off.', mode: 'insert_after' } }]);
+    expect(serialize(ed.doc!, bodyParas(ed)).json).not.toMatch(/"(drawn|cut)"/);
+    // Two links to one place stay two when the words between are struck, also in someone's insertion.
+    const inlines = [hyperlink('one'), ...para(', ').inlines, hyperlink('twoMORE'), ...para(' or ').inlines, theirs('w:ins', [hyperlink('three'), ...para(', ').inlines, hyperlink('fourMORE')])];
+    ed.relayout(applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines }]).changes);
+    ed.review.setMarks([', two', ', four'].map((quote) => ({ id: quote, quote, color: 'red', change: { text: '' } })));
+    expect(copied(0, paragraphLength(p))).toEqual([hyperlink('one'), hyperlink('MORE'), ...para(' or ').inlines, theirs('w:ins', [hyperlink('three'), hyperlink('MORE')])]);
+    ed.destroy();
+  });
+
+  it('leaves the caret at its word when the words drawn before it change, and through undo and redo', async () => {
+    const doc = docWith([para('Pay in 30 days and keep a copy.')]);
+    doc.dirtyParts.add(doc.mainPart);
+    const ed = await loaded(writeDocx(doc), { track: true, author: 'Shipthis' });
+    const [p] = bodyParas(ed);
+    const note: Inline = { type: 'raw', xml: '<w:footnoteReference w:id="2"/>', inRun: true, props: {}, text: '10' };
+    applyOps(ed.doc!, [{ op: 'setInlines', para: p.id, inlines: [...para('Pay in 30 days and').inlines, note, ...para(' keep a copy.').inlines] }]);
+    const draw = (days: string) => ed.review.setMarks([{ id: 'a', quote: 'Pay in 30 days', color: 'red', change: { text: `Pay in ${days} days` } }]);
+    ed.setSelection({ para: p.id, offset: paragraphText(p).indexOf('keep') });
+    for (const step of [() => draw('sixty'), () => A.typeText(ed, 'always '), () => draw('5'), () => ed.undo(), () => ed.redo(), () => ed.review.setMarks([])]) {
+      step();
+      expect(paragraphText(p).slice(ed.sel!.focus.offset)).toBe('keep a copy.');
+    }
+    // Also inside the clause itself, before and after the words that differ.
+    for (const word of ['Pay', 'days', 'and']) {
+      ed.setSelection({ para: p.id, offset: paragraphText(p).indexOf(word) });
+      for (const step of [() => draw('sixty'), () => draw('5'), () => ed.review.setMarks([])]) {
+        step();
+        expect(paragraphText(p).slice(ed.sel!.focus.offset)).toMatch(new RegExp(`^${word}`));
+      }
+    }
+    // A selection stays one, here from the middle of the note's number, also when it is asked to accept and there is nothing.
+    const [from, to] = ['0 always', ' a copy'].map((words) => ({ para: p.id, offset: paragraphText(p).indexOf(words) }));
+    ed.setSelection(from, to);
+    for (const step of [() => draw('sixty'), () => ed.review.setMarks([])]) {
+      step();
+      expect([ed.sel!.anchor, ed.sel!.focus].map((end) => paragraphText(p).slice(end.offset))).toEqual(['0 always keep a copy.', ' a copy.']);
+    }
+    // An added clause is not in the file: from there it goes to the end of the paragraph before, when the clause is drawn again or gone.
+    const add = (...texts: string[]) => ed.review.setMarks(texts.map((text) => ({ id: text, quote: 'keep a copy', color: 'red', change: { text, mode: 'insert_after' as const } })));
+    for (const step of [() => add('No set-off.', 'No waiver.'), () => ed.review.resolveAll('reject'), () => add()]) {
+      add('No set-off.', 'No lien.');
+      ed.setSelection({ para: bodyParas(ed)[2].id, offset: 3 });
+      step();
+      expect(ed.sel!.focus).toEqual({ para: p.id, offset: paragraphLength(p) });
+    }
+    expect(paragraphText(p)).toBe('Pay in 30 days and10 keep a copy.');
+    // Nothing is left to reject, so nothing moves.
+    draw('sixty');
+    ed.setSelection({ para: p.id, offset: 5 }, { para: p.id, offset: 12 });
+    const sel = ed.sel;
+    expect([ed.review.resolveAll('reject'), ed.sel]).toEqual([false, sel]);
+    ed.destroy();
+  });
+
+  it('reads as a tracked change on the page; the file, the undo list and the dirty flag know nothing of it', async () => {
+    const { ed, p, at, reads, xml } = await drawing();
+    const before = await xml();
+    const inlines = p.inlines;
+    expect(ed.review.setMarks([SIXTY, { id: 'b', quote: 'not in the file', color: 'red' }])).toEqual(['b']);
+    expect(reads()).toContain('Payment within 60 days');
+    expect(texts(ed, '.snx-docx-ins, .snx-docx-del')).toEqual(expect.arrayContaining(['30', '60']));
+    expect(ed.isDirty()).toBe(false);
+    expect(ed.undoManager.canUndo()).toBe(false);
+    expect(await xml()).toBe(before);
+    for (const format of ['txt', 'html']) expect(await ed.export(format)).not.toContain('60 days');
+    expect(serialize(ed.doc!, [p]).json).not.toContain('"drawn"');
+    // The struck word and the new one are both the mark, so a click in either names it.
+    const clicked: string[] = [];
+    ed.review.onMarkClick = (id) => clicked.push(id);
+    for (const word of ['30', '60']) {
+      ed.setSelection({ para: p.id, offset: at(word) });
+      ed.host.querySelector<HTMLElement>('.snx-docx-page')!.click();
+    }
+    expect(clicked).toEqual(['a', 'a']);
+    expect(ed.host.querySelectorAll('.snx-docx-mark').length).toBe(1);
+    // The wording changes on the card, then the decision is taken back.
+    const mark = { ...SIXTY, change: { text: 'Payment within 50 days' } };
+    ed.review.setMarks([mark]);
+    mark.change.text = 'Payment within 45 days';
+    ed.review.setMarks([mark]);
+    expect(reads()).toContain('Payment within 45 days');
+    expect(reads()).not.toMatch(/50|60/);
+    ed.review.setMarks([{ id: 'a', quote: SIXTY.quote, color: 'orange' }]);
+    expect(p.inlines).toEqual(inlines);
+    ed.destroy();
+  });
+
+  it('is not drawn for a mark without an id, as it could not be told from a real change', async () => {
+    const { ed, xml } = await drawing();
+    const before = await xml();
+    expect(ed.review.setMarks([{ ...SIXTY, id: '' }])).toEqual([]);
+    expect(await xml()).toBe(before);
+    ed.destroy();
+  });
+
+  it('leaves a file nobody typed in as it was read', async () => {
+    const { ed } = await tracking();
+    const bytes = await ed.save();
+    ed.review.setMarks([SIXTY]);
+    expect(ed.doc!.dirtyParts.size).toBe(0);
+    // Unpacked: the zip itself holds the time of the save.
+    expect(unzipSync(await ed.save())).toEqual(unzipSync(bytes));
+    // Two runs that look the same stay two where nothing is drawn.
+    const runs = [...para('Pay ').inlines, ...para('now').inlines];
+    expect(withoutDrawn(runs)).toBe(runs);
+    ed.destroy();
+  });
+
+  it('keeps its words through Replace all, which counts what it replaced', async () => {
+    const { ed, p } = await drawing();
+    ed.review.setMarks([SIXTY]);
+    ed.setSelection({ para: p.id, offset: paragraphLength(p) });
+    A.typeText(ed, ' and Payment');
+    ed.findPanel.set('Payment', 'Settlement');
+    // The clause a change is drawn in keeps its own; only the second is text of the file alone.
+    expect(ed.findPanel.replaceAll()).toBe(1);
+    expect(paragraphText(p)).toMatch(/Payment within 3060 days.*and Settlement$/);
+    ed.destroy();
+  });
+
+  it('puts a missing clause in its own paragraph after the quoted one, in its style, line breaks kept', async () => {
+    const { ed, p, xml } = await drawing();
+    const before = await xml();
+    const count = bodyParas(ed).length;
+    const at = bodyParas(ed).indexOf(p);
+    const clause = (id: string, text: string) => ({ id, quote: 'Payment within 30 days', color: 'orange', change: { text, mode: 'insert_after' as const } });
+    expect(ed.review.setMarks([clause('a', 'Late payment bears interest:\n4% a year.'), clause('b', 'No set-off.')])).toEqual([]);
+    const added = bodyParas(ed).slice(at + 1, at + 3);
+    expect(added.map((x) => paragraphText(x))).toEqual(['Late payment bears interest:\n4% a year.', 'No set-off.']);
+    expect(added[0].props).toEqual(p.props);
+    expect(await xml()).toBe(before);
+    ed.review.setMarks([clause('b', 'No set-off.')]);
+    expect(bodyParas(ed).length).toBe(count + 1);
+    ed.review.setMarks([]);
+    expect(bodyParas(ed).length).toBe(count);
+    ed.destroy();
+  });
+
+  it('gives a missing clause the next number of the list, or none when it brings its own', async () => {
+    const doc = docWith([para('Fees are due in 30 days.'), para('The law is German.')]);
+    for (const p of paragraphs(doc.body.blocks)) p.props = { numPr: { numId: ensureList(doc.numbering, 'decimal'), ilvl: 0 } };
+    doc.body.blocks.splice(1, 0, para('Not in the list.'));
+    doc.dirtyParts.add(doc.mainPart);
+    const ed = await loaded(writeDocx(doc), { track: true, author: 'Shipthis' });
+    const clause = (id: string, text: string, numbered?: false) => ({ id, quote: 'Fees are due', color: 'orange', change: { text, mode: 'insert_after' as const, numbered } });
+    ed.review.setMarks([clause('a', '7. Insurance', false), clause('b', 'No set-off.')]);
+    const labels = computeLabels(ed.doc!, new StyleResolver(ed.doc!), ed.doc!.body.blocks);
+    expect(bodyParas(ed).map((p) => [labels.get(p.id)?.text, paragraphText(p)])).toEqual([
+      ['1.', 'Fees are due in 30 days.'], [undefined, '7. Insurance'], ['2.', 'No set-off.'], [undefined, 'Not in the list.'], ['3.', 'The law is German.'],
+    ]);
+    // The file has two numbered clauses, so its second is number 2 in an export.
+    expect(await ed.export('html')).toContain('start="2"');
+    ed.destroy();
+  });
+
+  it('keeps what is typed beside it: saved without the change, undone and redone with the change that stands now', async () => {
+    const { ed, p, reads, xml } = await drawing();
+    ed.review.setMarks([SIXTY]);
+    ed.setSelection({ para: p.id, offset: paragraphLength(p) });
+    A.typeText(ed, ' net');
+    expect(ed.isDirty()).toBe(true);
+    const saved = await xml();
+    expect(saved).toContain('<w:t>Payment within 30 days</w:t>');
+    expect(saved).toContain(' net</w:t>');
+    expect(saved).not.toContain('60 days');
+    ed.undo();
+    expect(reads()).toContain('60 days');
+    expect(reads()).not.toContain(' net');
+    ed.review.setMarks([{ ...SIXTY, change: { text: 'Payment within 45 days' } }]);
+    ed.redo();
+    expect(reads()).toMatch(/Payment within 45 days.* net$/);
+    expect(paragraphText(p)).not.toContain('60');
+    ed.review.setMarks([]);
+    ed.undo();
+    expect(paragraphText(p)).toContain('Payment within 30 days');
+    expect(paragraphText(p)).not.toMatch(/45|60|net/);
+    expect(countRevisions(ed.doc!)).toBe(3);
+    ed.destroy();
+  });
+
+  it('is not typed into or deleted: the whole edit is taken back and the mark is named', async () => {
+    const { ed, p } = await drawing();
+    const count = bodyParas(ed).length;
+    const refused: (string | undefined)[] = [];
+    ed.on('refused', (e) => refused.push(e.id));
+    ed.review.setMarks([SIXTY, { id: 'b', quote: 'Payment within 30 days', color: 'red', change: { text: 'New clause', mode: 'insert_after' } }]);
+    const text = paragraphText(p);
+    const heading = bodyParas(ed)[bodyParas(ed).indexOf(p) - 1];
+    const clause = bodyParas(ed)[bodyParas(ed).indexOf(p) + 1];
+    const between = text.indexOf('60');
+    for (const offset of [between + 1, between]) {
+      ed.setSelection({ para: p.id, offset });
+      A.typeText(ed, 'x');
+    }
+    ed.setSelection({ para: heading.id, offset: 2 }, { para: p.id, offset: between + 1 });
+    A.backspace(ed, false);
+    ed.setSelection({ para: clause.id, offset: 10 });
+    A.typeText(ed, 'x');
+    ed.setSelection({ para: clause.id, offset: 0 });
+    A.backspace(ed, false);
+    expect(refused).toEqual(['a', 'a', 'a', 'b', undefined]);
+    expect(paragraphText(p)).toBe(text);
+    expect(paragraphText(heading)).toBe('Terms');
+    expect(paragraphText(clause)).toBe('New clause');
+    expect(ed.isDirty()).toBe(false);
+    // Joined to the paragraph before it for a moment, the clause is still only drawn.
+    ed.review.setMarks([]);
+    expect(bodyParas(ed)).toHaveLength(count);
+    ed.destroy();
+  });
+
+  it('leaves other marks where they read; the second of two changes on the same words is not drawn', async () => {
+    const { ed, reads } = await drawing();
+    const missing = ed.review.setMarks([
+      { id: 'a', quote: '30 days', color: 'red', change: { text: '60 days' } },
+      { id: 'b', quote: 'Payment within 30 days', color: 'blue' },
+      { id: 'c', quote: 'within 30', color: 'green', change: { text: 'under 40' } },
+    ]);
+    expect(missing).toEqual([]);
+    expect(reads()).toContain('Payment within 60 days');
+    expect(reads()).not.toContain('under 40');
+    expect([...ed.host.querySelectorAll('.snx-docx-mark')].map((el) => el.className)).toEqual(['snx-docx-mark', 'snx-docx-mark', 'snx-docx-mark']);
+    ed.destroy();
+  });
+
+  it('strikes text the author typed instead of taking it back, so nothing typed goes with it', async () => {
+    const { ed, p, at, reads, xml } = await drawing();
+    ed.setSelection({ para: p.id, offset: at('30') });
+    A.typeText(ed, 'about ');
+    const typed = await xml();
+    ed.review.setMarks([{ ...SIXTY, quote: 'Payment within about 30 days' }]);
+    expect(reads()).toContain('60 days');
+    expect(reads()).not.toContain('about');
+    expect(await xml()).toBe(typed);
+    ed.review.setMarks([]);
+    expect(reads()).toContain('Payment within about 30 days');
+    ed.destroy();
+  });
+
+  it('is drawn in view mode too, and only where changes are tracked', async () => {
+    const { ed, reads } = await drawing();
+    ed.setMode('view');
+    ed.review.setMarks([SIXTY]);
+    expect(reads()).toContain('60 days');
+    ed.destroy();
+    const plain = await loaded(reviewDocx());
+    expect(plain.review.setMarks([SIXTY])).toEqual([]);
+    expect(plainText(find(plain, 'Payment within').inlines)).toContain('30 days');
+    expect(plain.host.querySelectorAll('.snx-docx-mark').length).toBe(1);
+    plain.destroy();
+  });
+
+  it('is not made part of the text by accept all or reject all', async () => {
+    const { ed, reads } = await drawing();
+    ed.review.setMarks([SIXTY]);
+    ed.review.resolveAll('accept');
+    expect(reads()).toContain('60 days');
+    ed.review.setMarks([]);
+    expect(reads()).toContain('Payment within 30 days');
+    ed.undo();
+    expect(countRevisions(ed.doc!)).toBe(3);
+    ed.destroy();
   });
 });
 

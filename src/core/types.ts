@@ -29,8 +29,8 @@ export interface EditorEvents {
   selectionchange: Record<string, unknown>;
   /** Word files: the page in view (1-based) and the number of pages: at once, and whenever one of them changes. */
   page: { page: number; pages: number };
-  /** Word files with `track`: an edit was not made, because it could not be tracked. */
-  refused: Record<string, never>;
+  /** Word files with `track`: an edit was not made. `id` names the mark whose drawn change it met, if that is why. */
+  refused: { id?: string };
 }
 
 export interface OfficeEditor {

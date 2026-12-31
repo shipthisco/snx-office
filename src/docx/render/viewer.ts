@@ -10,7 +10,7 @@ import { UndoManager } from '../../core/undo';
 import { Toolbar } from '../../core/toolbar';
 import { h } from '../../core/dom';
 import type { Change, DocxDocument, Inline } from '../model';
-import { paragraphs, plainText } from '../model';
+import { fileBlocks, paragraphs, plainText } from '../model';
 import { readDocx, writeDocx, docToHtml, blocksToText } from '../io';
 import { LayoutEngine, defaultMeasurer, type LayoutUpdate, type Measurer } from '../layout';
 import { DocView } from './view';
@@ -183,7 +183,7 @@ export class DocxViewer implements OfficeEditor {
     if (!this.doc) throw new Error('No document loaded');
     const f = format.toLowerCase();
     if (f === 'html') return docToHtml(this.doc, {});
-    if (f === 'txt' || f === 'text') return blocksToText(this.doc.body.blocks);
+    if (f === 'txt' || f === 'text') return blocksToText(fileBlocks(this.doc.body.blocks));
     if (f === 'docx') return writeDocx(this.doc);
     if (f === 'pdf') {
       if (!this.engine || !this.images) throw new Error('No document loaded');

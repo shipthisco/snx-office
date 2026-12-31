@@ -5,14 +5,15 @@
  * Cost model: comment ranges are recomputed (O(document)) only after edits pause; balloons are built only for the
  * pages near the viewport, by scanning those pages' lines (O(lines on screen)), once per view update.
  */
-import type { DocComment, Pos } from '../model';
+import type { Change, DocComment, Pos } from '../model';
+import { Tx, drawnRanges, emptyParagraph, getParagraph, locate, paragraphs, propsAt, withoutDrawn } from '../model';
 import type { PageLayout } from '../layout';
 import type { OverlayRect } from '../render/view';
-import { isCollapsed } from './commands';
+import { drawnPos, filePos, isCollapsed } from './commands';
 import type { DocxEditor } from './editor';
-import { findQuote } from '../render/find';
+import { findQuote, type FindMatch } from '../render/find';
 import { pageSelection, selInfo, type SelInfo } from './overlay';
-import { commentRanges, countRevisions, resolveAllRevisions, type CommentRange } from './revisions';
+import { commentRanges, countRevisions, resolveAllRevisions, trackedReplace, withoutExtra, type CommentRange } from './revisions';
 
 const GUTTER = 280;
 
@@ -20,6 +21,17 @@ interface Anchor {
   c: DocComment;
   range: CommentRange;
   info: SelInfo | null;
+}
+
+/** A passage to highlight. With `change`, and where typing is tracked, the words that differ are drawn there as a tracked change. */
+export interface Mark {
+  /** Its own: a click, a refused edit and showMark name the mark by it. */
+  id: string;
+  quote: string;
+  paragraph?: number;
+  color: string;
+  /** `numbered: false` leaves an added paragraph out of its neighbour's list, for a text that brings its own number. */
+  change?: { text: string; mode?: 'replace' | 'insert_after'; numbered?: false };
 }
 
 export class ReviewController {
@@ -30,7 +42,7 @@ export class ReviewController {
   /** First paragraph id of each comment range → anchors starting there. */
   private byPara = new Map<string, Anchor[]>();
   private active: string | null = null;
-  private marks: { id: string; quote: string; paragraph?: number; color: string; info: SelInfo | null }[] = [];
+  private marks: (Mark & { info: SelInfo | null })[] = [];
   private activeMark: string | null = null;
   /** Called with a mark's id when a click lands in it. */
   onMarkClick: ((id: string) => void) | null = null;
@@ -88,10 +100,12 @@ export class ReviewController {
   /** Accept or reject every tracked change (one undo step). */
   resolveAll(mode: 'accept' | 'reject'): boolean {
     const ed = this.ed;
-    if (!ed.isEditable() || !ed.doc) return false;
+    if (!ed.isEditable() || !ed.doc || !this.revisionCount()) return false;
+    const at = ed.sel ? filePos(ed.doc, ed.sel.focus) : undefined;
+    const taken = this.draw([]);
     const r = resolveAllRevisions(ed.doc, mode);
-    if (!r.inverse.length) return false;
-    return ed.apply(r, { label: mode === 'accept' ? 'Accept all changes' : 'Reject all changes', caret: r.caret ?? ed.sel?.focus });
+    const changes = [...taken, ...r.changes, ...this.draw()];
+    return ed.apply({ ...r, changes }, { label: mode === 'accept' ? 'Accept all changes' : 'Reject all changes', caret: r.caret ?? (at && drawnPos(ed.doc, at)) });
   }
 
   private scheduleRefresh(): void {
@@ -120,10 +134,11 @@ export class ReviewController {
         else this.byPara.set(range.from.para, [a]);
       }
     }
-    // ponytail: every mark is searched for again after an edit pause; re-find only edited paragraphs if slow.
-    if (doc) {
+    if (doc && this.marks.length) {
+      const drawn = new Map<string, FindMatch>();
+      for (const p of paragraphs(doc.body.blocks)) for (const [id, [from, to]] of drawnRanges(p.inlines)) drawn.set(id, { para: p.id, from, to });
       for (const mark of this.marks) {
-        const m = findQuote(doc, mark.quote, mark.paragraph);
+        const m = drawn.get(mark.id) ?? findQuote(doc, mark.quote, mark.paragraph);
         mark.info = m && selInfo(doc, { anchor: { para: m.para, offset: m.from }, focus: { para: m.para, offset: m.to } });
       }
     }
@@ -133,10 +148,59 @@ export class ReviewController {
     this.ed.view?.refreshOverlays();
   }
 
-  /** Highlight quotes where they read in the body (see findQuote), each in a CSS colour; nothing is written to the file. */
-  setMarks(marks: { id: string; quote: string; paragraph?: number; color: string }[]): void {
-    this.marks = marks.map((mark) => ({ ...mark, info: null }));
+  /**
+   * Highlight quotes where they read in the body (see findQuote), each in a CSS colour, and draw the changes they
+   * carry; nothing is written to the file. Returns the ids whose quote is not in the body.
+   */
+  setMarks(marks: Mark[]): string[] {
+    const { doc, sel } = this.ed;
+    const [before, after] = [this.marks, marks].map((list) =>
+      JSON.stringify(list.filter((mark) => mark.change).map(({ id, quote, paragraph, change }) => [id, quote, paragraph, change]))
+    );
+    this.marks = marks.map((mark) => ({ ...mark, change: mark.change && { ...mark.change }, info: null }));
+    if (before !== after) {
+      const at = doc && sel && [filePos(doc, sel.anchor), filePos(doc, sel.focus)];
+      this.ed.relayout(this.draw());
+      if (at) this.ed.setSelection(drawnPos(doc, at[0]), drawnPos(doc, at[1]), { keepPending: true });
+    }
     this.refresh();
+    return this.marks.filter((mark) => !mark.info).map((mark) => mark.id);
+  }
+
+  /**
+   * Take back what is drawn and draw the changes of `marks`, in the model only and with no undo step. Undo and
+   * accept / reject all work on the text without them, so they pass [] first and draw again after.
+   */
+  draw(marks: Mark[] = this.marks): Change[] {
+    const doc = this.ed.doc;
+    if (!doc?.trackAs) return [];
+    const asRead = !doc.dirtyParts.has(doc.mainPart);
+    const tx = new Tx(doc);
+    for (const p of [...paragraphs(doc.body.blocks)]) {
+      const inlines = withoutDrawn(p.inlines);
+      if (p.drawn) {
+        const { container, index } = locate(doc, p.id);
+        tx.apply({ op: 'removeBlocks', container: container.id, index, count: 1 });
+      } else if (inlines !== p.inlines) tx.apply({ op: 'setInlines', para: p.id, inlines });
+    }
+    for (const { id, quote, paragraph, change } of marks) {
+      // Without an id it could not be told from a real change and taken back.
+      const m = id && change && findQuote(doc, quote, paragraph);
+      if (!m) continue;
+      if (change.mode === 'insert_after') {
+        const p = getParagraph(doc, m.para);
+        const { container, index } = locate(doc, p.id);
+        const numPr = change.numbered === false ? { numId: 0 } : p.props.numPr;
+        const added = { ...emptyParagraph({ ...withoutExtra(p.props, 'w:pPrChange'), numPr, rPr: undefined }), drawn: id };
+        let next = index + 1;
+        for (let b = container.blocks[next]; b?.type === 'p' && b.drawn; b = container.blocks[next]) next++;
+        tx.apply({ op: 'insertBlocks', container: container.id, index: next, blocks: [added] });
+        tx.changes.push(...trackedReplace(doc, added.id, 0, 0, change.text, doc.trackAs, propsAt(p.inlines, m.to), id).changes);
+      } else tx.changes.push(...trackedReplace(doc, m.para, m.from, m.to, change.text, doc.trackAs, undefined, id).changes);
+    }
+    // Nothing drawn is written, so a part that was as read still is.
+    if (asRead) doc.dirtyParts.delete(doc.mainPart);
+    return tx.changes;
   }
 
   /** Draw one mark stronger and the others fainter, and scroll to it; false when its quote is not in the body. */
@@ -167,7 +231,7 @@ export class ReviewController {
     for (const a of this.anchors) {
       if (a.c.parent) continue;
       for (const r of pageSelection(this.ed.engine!, a.info, page)) {
-        r.cls = a.c.id === this.active ? 'snx-docx-cmt-range active' : 'snx-docx-cmt-range';
+        r.cls = 'snx-docx-cmt-range' + (a.c.id === this.active ? ' active' : this.marks.length ? ' under-marks' : '');
         out.push(r);
       }
     }

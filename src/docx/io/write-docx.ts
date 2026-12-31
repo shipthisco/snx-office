@@ -5,7 +5,7 @@
  * The writer is stateless: the document model is not modified, so saving repeatedly gives the same result.
  */
 import type { DocxDocument, Relationship } from '../model/types';
-import { paragraphs } from '../model/document';
+import { fileBlocks, paragraphs } from '../model/document';
 import { OpcPackage, relsPathFor, resolveTarget } from '../../core/zip';
 import { NS, XML_HEADER } from '../../core/xml';
 import { blocksXml, sectionXmlFor, type WriteCtx } from './write-content';
@@ -109,7 +109,7 @@ export function writePackage(doc: DocxDocument, opts: WriteOptions = {}): OpcPac
   const main = doc.mainPart;
   if (force || doc.dirtyParts.has(main) || !pkg.has(main)) {
     const ctx = ctxFor(main);
-    const body = blocksXml(ctx, doc.body.blocks) + sectionXmlFor(ctx, doc.finalSection);
+    const body = blocksXml(ctx, fileBlocks(doc.body.blocks)) + sectionXmlFor(ctx, doc.finalSection);
     const root = ensureNs(doc.rootOpen ?? DOC_ROOT);
     out.setText(main, XML_HEADER + root + (doc.bodyPrefix ?? '') + '<w:body>' + body + `</w:body></${rootName(root)}>`);
     ct.ensureOverride(main, CT.main);

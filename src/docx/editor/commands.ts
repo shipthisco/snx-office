@@ -4,11 +4,11 @@
  */
 import type { Change, DocxDocument, EditResult, Op, ParaProps, Paragraph, Pos, RunProps, StyleResolver } from '../model';
 import {
-  applyPatch, comparePos, deleteRange, ensureList, getParagraph, insertBreak, insertHyperlink, insertText, isBulletList,
-  locate, mergeParagraphs, orderPos, paragraphLength, paragraphText, paragraphsInRange, propsAt, setParagraphProps,
-  splitParagraph, type Patch,
+  applyPatch, comparePos, deleteRange, ensureList, getParagraph, inlinesLength, insertBreak, insertHyperlink,
+  insertText, isBulletList, locate, mergeParagraphs, orderPos, paragraphLength, paragraphText, paragraphsInRange, propsAt,
+  setParagraphProps, splitInlines, splitParagraph, withoutDrawn, type Patch,
 } from '../model';
-import { adjacentPara, wordStep } from './nav';
+import { adjacentPara, docStart, wordStep } from './nav';
 import { trackedReplace } from './revisions';
 
 export interface Sel {
@@ -45,7 +45,7 @@ export function combine(...rs: (EditResult | null | undefined)[]): EditResult {
     for (const c of r.changes) changes.push(c);
     if (r.caret) caret = r.caret;
   }
-  return { inverse, changes, caret, tracked: rs.every((r) => !r || r.tracked || !r.inverse.length) };
+  return { inverse, changes, caret, tracked: rs.every((r) => !r || r.tracked || !r.inverse.length), met: rs.find((r) => r?.met)?.met };
 }
 
 export const isEmptyResult = (r: EditResult): boolean => r.inverse.length === 0;
@@ -63,8 +63,10 @@ function clearSel(doc: DocxDocument, s: Sel): { r: EditResult | null; pos: Pos }
 
 /** Run props new text gets at `pos`: an empty paragraph uses its mark props; `pending` toggles apply on top. */
 export function typingProps(doc: DocxDocument, pos: Pos, pending?: Patch<RunProps> | null): RunProps {
-  const p = getParagraph(doc, pos.para);
-  let props: RunProps = p.inlines.length === 0 && p.props.rPr ? p.props.rPr : propsAt(p.inlines, pos.offset);
+  // As the file reads there: words drawn beside the caret lend it no formatting.
+  const { para, offset } = filePos(doc, pos);
+  const p = getParagraph(doc, para);
+  let props: RunProps = p.inlines.length === 0 && p.props.rPr ? p.props.rPr : propsAt(withoutDrawn(p.inlines), offset);
   if (pending && Object.keys(pending).length) props = applyPatch(props, pending);
   return props;
 }
@@ -248,10 +250,33 @@ export function linkCmd(doc: DocxDocument, s: Sel, url: string, text: string): E
 }
 
 /** Keep `pos` valid after the model changed (clamped to the paragraph; falls back to `fallback`). */
-export function clampPos(doc: DocxDocument, pos: Pos, fallback: Pos): Pos {
+export function clampPos(doc: DocxDocument, pos: Pos): Pos {
   const b = doc.index.blocks.get(pos.para);
-  if (!b || b.type !== 'p' || !doc.index.parent.has(pos.para)) return fallback;
+  if (!b || b.type !== 'p' || !doc.index.parent.has(pos.para)) return docStart(doc, pos.para);
   return { para: pos.para, offset: Math.max(0, Math.min(pos.offset, paragraphLength(b))) };
+}
+
+/** `pos` as the file counts it: without the words drawn before it for a host's marks; in an added paragraph, the end of the one before. */
+export function filePos(doc: DocxDocument, pos: Pos): Pos {
+  const b = doc.index.blocks.get(pos.para);
+  if (b?.type !== 'p') return pos;
+  const prev = b.drawn && adjacentPara(doc, b.id, -1);
+  if (prev) return filePos(doc, { para: prev.id, offset: paragraphLength(prev) });
+  const [left] = splitInlines(b.inlines, pos.offset);
+  return { para: pos.para, offset: pos.offset - inlinesLength(left) + inlinesLength(withoutDrawn(left)) };
+}
+
+/** Where a position of filePos is now, among the words drawn. */
+export function drawnPos(doc: DocxDocument, pos: Pos): Pos {
+  const b = doc.index.blocks.get(pos.para);
+  let { offset } = pos;
+  let end = b?.type === 'p' ? paragraphLength(b) : offset;
+  while (offset < end) {
+    const mid = Math.ceil((offset + end) / 2);
+    if (filePos(doc, { para: pos.para, offset: mid }).offset <= pos.offset) offset = mid;
+    else end = mid - 1;
+  }
+  return clampPos(doc, { para: pos.para, offset });
 }
 
 export { comparePos };
